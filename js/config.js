@@ -1,0 +1,35 @@
+/**
+ * Wedding Shagun Configuration
+ * ----------------------------
+ * Update the values below with your real wedding and UPI details.
+ * Security tip: Keep your UPI ID hardcoded here—never read it from URL parameters.
+ */
+window.WEDDING_CONFIG = {
+  coupleNames: "Aarav & Meera",
+  monogram: "A & M",
+  weddingDate: "December 14, 2026",
+  venue: "Udaipur, Rajasthan",
+  welcomeMessage:
+    "Your presence and blessings are our greatest gift. If you wish to send us Shagun, you can do so seamlessly below.",
+
+  // Optional: URL or relative path (e.g., "./assets/couple.jpg"). Leave "" to show the monogram crest.
+  couplePhotoUrl: "",
+
+  // IMPORTANT: Replace with your verified UPI ID and account holder name before sharing!
+  upiId: "yourname@okicici",
+  payeeName: "Aarav Sharma",
+  currency: "INR",
+  defaultNotePrefix: "Wedding Shagun",
+
+  // Auspicious preset Shagun amounts in INR
+  presetAmounts: [501, 1001, 2101, 5101, 11001],
+  defaultAmount: 1001,
+
+  // Optional: Formspree or Google Apps Script Web App URL to log guest names & blessings
+  // Leave "" if you want a pure static site with no external submission.
+  blessingEndpoint: "",
+
+  // Poster / venue standee text
+  posterHeading: "Send Your Blessings & Shagun",
+  posterSubheading: "Scan to bless the newlyweds via any UPI app"
+};
