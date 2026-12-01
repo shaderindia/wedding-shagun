@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta name="theme-color" content="#6b1d2f" />
   <title>Make a Wedding Blessings Card — Free UPI Shagun QR Maker</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22%3E%3Ctext y=%22.9em%22 font-size=%2290%22%3E%F0%9F%AA%B7%3C/text%3E%3C/svg%3E" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link
@@ -68,9 +69,9 @@
             <span class="field-label">Couple Photo (Optional)</span>
             <div class="photo-row">
               <label class="file-label" for="photo-upload">Upload Photo</label>
-              <input id="photo-upload" class="hidden" type="file" accept="image/*" />
+              <input id="photo-upload" class="hidden" type="file" accept="image/png,image/jpeg,image/webp,image/gif" />
               <button id="remove-photo-btn" type="button" class="btn-outline hidden">Remove Photo</button>
-              <span class="status-text" style="margin: 0;">Processed locally in your browser.</span>
+              <span id="photo-status" class="status-text" style="margin: 0;">Processed locally in your browser.</span>
             </div>
           </div>
         </div>
@@ -84,7 +85,8 @@
           <div class="two-col">
             <div class="field-group">
               <label class="field-label" for="upi-id">UPI ID (VPA)</label>
-              <input id="upi-id" class="input" type="text" maxlength="64" placeholder="yourname@okicici" />
+              <input id="upi-id" class="input" type="text" maxlength="64" placeholder="yourname@okicici"
+                autocomplete="off" autocapitalize="none" spellcheck="false" inputmode="email" />
             </div>
             <div class="field-group">
               <label class="field-label" for="payee-name">Payee / Account Name</label>
@@ -96,11 +98,11 @@
           <div class="field-group" style="margin-top: 12px;">
             <span class="field-label">What Should the QR Code Open?</span>
             <div class="segmented">
-              <button id="mode-direct-btn" type="button" class="seg-btn active">
+              <button id="mode-direct-btn" type="button" class="seg-btn active" aria-pressed="true">
                 <strong>Direct UPI App</strong>
                 Guests scan straight to pay (no hosting needed)
               </button>
-              <button id="mode-website-btn" type="button" class="seg-btn">
+              <button id="mode-website-btn" type="button" class="seg-btn" aria-pressed="false">
                 <strong>Wedding Website URL</strong>
                 Guests open your hosted Shagun page first
               </button>
@@ -119,6 +121,7 @@
               inputmode="numeric"
               placeholder="e.g., 1001 (or leave empty)"
             />
+            <p id="fixed-amount-status" class="status-text hidden"></p>
           </div>
 
           <div id="website-options" class="field-group hidden" style="margin-top: 10px;">
@@ -128,7 +131,9 @@
               class="input"
               type="url"
               placeholder="https://your-site.github.io/my-wedding"
+              autocomplete="off" autocapitalize="none" spellcheck="false"
             />
+            <p id="website-url-status" class="status-text hidden"></p>
             <p class="status-text">
               Tip: Click "Download Standalone Website (.html)" on the right, upload it to Netlify Drop or GitHub Pages, and paste its URL here.
             </p>
@@ -154,7 +159,30 @@
 
         <div class="form-section">
           <h2 class="section-heading">
-            <span>4. Record Who Paid (Optional)</span>
+            <span>4. Interactive Shagun Page</span>
+            <span class="section-tag">Standalone Website</span>
+          </h2>
+          <div class="two-col">
+            <div class="field-group">
+              <label class="field-label" for="preset-amounts">Suggested Amounts (₹)</label>
+              <input id="preset-amounts" class="input" type="text" inputmode="numeric"
+                placeholder="501, 1101, 2101, 5101, 11001" />
+            </div>
+            <div class="field-group">
+              <label class="field-label" for="default-amount">Pre-selected Amount (₹)</label>
+              <input id="default-amount" class="input" type="text" inputmode="numeric" placeholder="1101" />
+            </div>
+          </div>
+          <div class="field-group">
+            <label class="field-label" for="note-prefix">UPI Payment Note</label>
+            <input id="note-prefix" class="input" type="text" maxlength="20" placeholder="Wedding Blessings" />
+          </div>
+          <p id="amounts-status" class="status-text">Separate amounts with commas. Up to 8 amounts.</p>
+        </div>
+
+        <div class="form-section">
+          <h2 class="section-heading">
+            <span>5. Record Who Paid (Optional)</span>
             <span class="section-tag">₹0 Google Sheet Ledger</span>
           </h2>
           <div class="field-group">
@@ -164,6 +192,7 @@
               class="input"
               type="url"
               placeholder="https://script.google.com/macros/s/.../exec"
+              autocomplete="off" autocapitalize="none" spellcheck="false"
             />
             <p id="ledger-status" class="status-text">
               Logs guest names, amounts, #SHG ref codes &amp; optional UTR numbers into your private Google Sheet.
@@ -178,8 +207,8 @@
       <!-- Right: Live Preview & Export -->
       <aside class="panel-card panel-sticky" aria-label="Live Preview and Downloads">
         <div class="preview-tabs">
-          <button id="tab-card-btn" type="button" class="tab-btn active">Printable Blessings Card</button>
-          <button id="tab-web-btn" type="button" class="tab-btn">Interactive Shagun Page</button>
+          <button id="tab-card-btn" type="button" class="tab-btn active" aria-pressed="true">Printable Blessings Card</button>
+          <button id="tab-web-btn" type="button" class="tab-btn" aria-pressed="false">Interactive Shagun Page</button>
         </div>
 
         <div id="card-stage" class="canvas-stage">
@@ -194,13 +223,7 @@
             <h3 id="web-preview-names" class="web-preview-names">Meera &amp; Aarav</h3>
             <p id="web-preview-meta" class="web-preview-meta"></p>
             <p id="web-preview-msg" style="font-size: 0.88rem; margin: 0 auto; max-width: 34ch;"></p>
-            <div class="web-preview-pills">
-              <span class="web-preview-pill">₹501</span>
-              <span class="web-preview-pill">₹1,001</span>
-              <span class="web-preview-pill">₹2,101</span>
-              <span class="web-preview-pill">₹5,101</span>
-              <span class="web-preview-pill">₹11,001</span>
-            </div>
+            <div id="web-preview-pills" class="web-preview-pills"></div>
             <span id="web-preview-cta" class="web-preview-cta">Pay ₹1,001 via UPI</span>
           </div>
           <p class="status-text" style="text-align: center; margin-top: 8px;">
@@ -222,7 +245,7 @@
             Download Standalone Website (.html)
           </button>
         </div>
-        <p id="export-feedback" class="status-text hidden"></p>
+        <p id="export-feedback" class="status-text hidden" role="status" aria-live="polite"></p>
 
         <div class="tips-box">
           <strong>Before printing:</strong> Point your phone's GPay/PhonePe/Paytm scanner at the preview above and run a ₹1 test to verify your payee name. Print on <strong>matte cardstock</strong> (avoid glossy lamination).
@@ -257,6 +280,8 @@
       </div>
     </div>
   </div>
+
+  <style id="print-page-style"></style>
 
   <!-- Hidden Print-Only Image -->
   <div class="print-only">

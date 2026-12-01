@@ -48,9 +48,9 @@
     const moduleCount = qr.getModuleCount();
     const dpr = Math.max(window.devicePixelRatio || 1, 2);
     const totalSize = cssSizePx * dpr;
-    const quietModules = 3;
+    const quietModules = 4; // QR spec requires a 4-module quiet zone
     const totalModules = moduleCount + quietModules * 2;
-    const cellSize = Math.floor(totalSize / totalModules);
+    const cellSize = Math.max(1, Math.floor(totalSize / totalModules));
     const actualSize = cellSize * totalModules;
 
     canvas.width = actualSize;
@@ -77,18 +77,37 @@
     }
   }
 
-  function downloadCanvasPng(canvas, filename) {
+  function clearCanvas(canvas) {
     if (!canvas) return;
+    const ctx = canvas.getContext("2d");
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    canvas.width = 0;
+    canvas.height = 0;
+  }
+
+  function downloadCanvasPng(canvas, filename) {
+    if (!canvas || !canvas.width) return;
     const link = document.createElement("a");
     link.download = filename;
     link.href = canvas.toDataURL("image/png");
+    // Firefox ignores clicks on links that are not in the document.
+    document.body.appendChild(link);
     link.click();
+    document.body.removeChild(link);
+  }
+
+  function isMobileDevice() {
+    const ua = navigator.userAgent || "";
+    if (navigator.userAgentData && typeof navigator.userAgentData.mobile === "boolean") {
+      return navigator.userAgentData.mobile;
+    }
+    return /Android|iPhone|iPad|iPod|Mobile/i.test(ua);
   }
 
   function populateHero() {
     document.title = `${cfg.coupleNames} — Wedding Shagun`;
     $("couple-names").textContent = cfg.coupleNames;
-    $("wedding-meta").textContent = `${cfg.weddingDate} • ${cfg.venue}`;
+    $("wedding-meta").textContent = [cfg.weddingDate, cfg.venue].filter(Boolean).join(" • ");
     $("welcome-copy").textContent = cfg.welcomeMessage;
     $("upi-id-text").textContent = cfg.upiId;
 
@@ -107,8 +126,13 @@
       crestWrap.appendChild(mono);
     }
 
-    if (upi.isPlaceholderUpi(cfg.upiId)) {
+    if (upi.isPlaceholderUpi(cfg.upiId) || !upi.isValidUpiId(cfg.upiId)) {
       $("setup-banner").classList.remove("hidden");
+    }
+
+    if (!isMobileDevice()) {
+      const hint = $("desktop-hint");
+      if (hint) hint.classList.remove("hidden");
     }
   }
 
@@ -116,12 +140,14 @@
     const grid = $("amount-grid");
     grid.textContent = "";
 
-    (cfg.presetAmounts || [501, 1001, 2101, 5101, 11001]).forEach((amt) => {
+    const presets = upi.parseAmountList(cfg.presetAmounts || []);
+    (presets.length ? presets : [501, 1001, 2101, 5101, 11001]).forEach((amt) => {
       const btn = document.createElement("button");
       btn.type = "button";
       btn.className = "amount-pill";
       btn.dataset.amount = String(amt);
       btn.textContent = upi.formatInr(amt);
+      btn.setAttribute("aria-pressed", "false");
       btn.addEventListener("click", () => {
         state.amount = amt;
         $("custom-amount").value = "";
@@ -135,7 +161,9 @@
     const pills = document.querySelectorAll(".amount-pill");
     pills.forEach((pill) => {
       const pillAmt = Number(pill.dataset.amount);
-      pill.classList.toggle("active", pillAmt === state.amount && !$("custom-amount").value);
+      const isActive = pillAmt === state.amount && !$("custom-amount").value;
+      pill.classList.toggle("active", isActive);
+      pill.setAttribute("aria-pressed", String(isActive));
     });
 
     const amountError = $("amount-error");
@@ -148,8 +176,12 @@
       limitHint.classList.add("hidden");
       payBtn.classList.add("disabled");
       payBtn.removeAttribute("href");
+      payBtn.setAttribute("aria-disabled", "true");
       payBtn.textContent = "Enter a valid Shagun amount";
       qrAmountLabel.textContent = "Enter an amount above to generate QR";
+      // Don't leave a stale QR for the previous amount on screen.
+      clearCanvas($("upi-qr-canvas"));
+      $("download-upi-qr-btn").disabled = true;
       return;
     }
 
@@ -171,6 +203,8 @@
     if (refBadge) refBadge.textContent = `Ref: #${state.refCode}`;
 
     payBtn.classList.remove("disabled");
+    payBtn.removeAttribute("aria-disabled");
+    $("download-upi-qr-btn").disabled = false;
     payBtn.href = uri;
     payBtn.textContent = `Pay ${formatted} via UPI App`;
     qrAmountLabel.textContent = `Scan with GPay, PhonePe, Paytm, or BHIM (${formatted})`;
@@ -221,8 +255,8 @@
     const payload = {
       event: eventType || "confirmed",
       refCode: state.refCode,
-      guestName: upi.sanitizeText(state.guestName, 40) || "Anonymous Guest",
-      blessing: String(state.blessing || "").trim(),
+      guestName: upi.sanitizeDisplayText(state.guestName, 40) || "Anonymous Guest",
+      blessing: String(state.blessing || "").trim().slice(0, 140),
       amountInr: state.amount || 0,
       utr: upi.sanitizeUtr(utrValue || ""),
       coupleNames: cfg.coupleNames,
@@ -230,7 +264,8 @@
       submittedAt: new Date().toISOString()
     };
 
-    const isAppsScript = String(cfg.blessingEndpoint).includes("script.google.com");
+    if (!upi.isHttpsUrl(cfg.blessingEndpoint)) return;
+    const isAppsScript = /^https:\/\/script\.google(usercontent)?\.com\//i.test(cfg.blessingEndpoint);
 
     try {
       fetch(cfg.blessingEndpoint, {
@@ -248,13 +283,14 @@
   }
 
   function openConfirmModal() {
-    const cleanName = upi.sanitizeText(state.guestName, 40) || "Guest";
+    const cleanName = upi.sanitizeDisplayText(state.guestName, 40) || "Guest";
     const amtText = state.amount ? upi.formatInr(state.amount) : "Custom";
     $("confirm-step-summary").textContent = `${cleanName} • ${amtText} • Ref: #${state.refCode}`;
     $("utr-input").value = "";
     $("modal-confirm-step").classList.remove("hidden");
     $("modal-done-step").classList.add("hidden");
     $("thankyou-modal").classList.remove("hidden");
+    window.setTimeout(() => $("utr-input").focus(), 50);
   }
 
   function finishThankYouStep(includeUtr) {
@@ -262,7 +298,7 @@
     const cleanUtr = upi.sanitizeUtr(rawUtr);
     submitBlessingOptional("confirmed", cleanUtr);
 
-    const cleanName = upi.sanitizeText(state.guestName, 40);
+    const cleanName = upi.sanitizeDisplayText(state.guestName, 40);
     $("modal-title").textContent = cleanName
       ? `Thank You, ${cleanName}!`
       : "Thank You for Your Blessings!";
@@ -282,6 +318,7 @@
 
     $("modal-confirm-step").classList.add("hidden");
     $("modal-done-step").classList.remove("hidden");
+    $("modal-close-btn").focus();
   }
 
   function closeThankYouModal() {
@@ -301,10 +338,14 @@
 
     const siteUrl = `${window.location.origin}${window.location.pathname}`;
     $("poster-couple").textContent = cfg.coupleNames;
-    $("poster-date").textContent = `${cfg.weddingDate} • ${cfg.venue}`;
+    $("poster-date").textContent = [cfg.weddingDate, cfg.venue].filter(Boolean).join(" • ");
     $("poster-heading").textContent = cfg.posterHeading || "Send Your Blessings & Shagun";
     $("poster-subheading").textContent = cfg.posterSubheading || "Scan to bless the newlyweds via any UPI app";
     $("poster-url").textContent = siteUrl;
+    if (window.location.protocol === "file:") {
+      $("poster-url").textContent =
+        "Preview only — this page is opened from your computer. Host it online (Netlify Drop / GitHub Pages) so the QR opens for guests.";
+    }
 
     renderQrToCanvas($("poster-qr-canvas"), siteUrl, 240);
 
@@ -344,7 +385,11 @@
       downloadCanvasPng($("upi-qr-canvas"), `shagun-upi-qr-${amtLabel}.png`);
     });
 
-    $("pay-upi-btn").addEventListener("click", () => {
+    $("pay-upi-btn").addEventListener("click", (e) => {
+      if (!state.amount || $("pay-upi-btn").classList.contains("disabled")) {
+        e.preventDefault();
+        return;
+      }
       submitBlessingOptional("initiated", "");
     });
     $("confirm-paid-btn").addEventListener("click", openConfirmModal);
@@ -354,6 +399,14 @@
     $("send-another-btn").addEventListener("click", resetForAnotherShagun);
     $("thankyou-modal").addEventListener("click", (e) => {
       if (e.target === $("thankyou-modal")) closeThankYouModal();
+    });
+    $("utr-input").addEventListener("keydown", (e) => {
+      if (e.key === "Enter") finishThankYouStep(true);
+    });
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape" && !$("thankyou-modal").classList.contains("hidden")) {
+        closeThankYouModal();
+      }
     });
   }
 

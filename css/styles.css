@@ -127,10 +127,12 @@ body {
 
 .crest-monogram {
   font-family: var(--font-serif);
-  font-size: 1.65rem;
+  font-size: 1.45rem;
   font-weight: 700;
   color: var(--maroon);
-  letter-spacing: 0.04em;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+  line-height: 1;
 }
 
 .eyebrow {

@@ -24,73 +24,130 @@
     defaultAmount: 1001
   };
 
+  // Keep in sync with google-apps-script.gs
   const APPS_SCRIPT_SNIPPET = `const SHEET_NAME = "Shagun Ledger";
+const HEADERS = ["Timestamp", "Ref Code", "Guest Name", "Amount (INR)", "Status", "UTR / Ref No.", "Blessing", "Updated At"];
 
 function getOrCreateLedgerSheet() {
   const ss = SpreadsheetApp.getActiveSpreadsheet();
   let sheet = ss.getSheetByName(SHEET_NAME);
   if (!sheet) {
     sheet = ss.insertSheet(SHEET_NAME);
-    sheet.appendRow(["Timestamp", "Ref Code", "Guest Name", "Amount (INR)", "Status", "UTR / Ref No.", "Blessing", "Updated At"]);
-    sheet.getRange(1, 1, 1, 8).setFontWeight("bold");
+    sheet.appendRow(HEADERS);
+    sheet.getRange(1, 1, 1, HEADERS.length).setFontWeight("bold");
+    sheet.setFrozenRows(1);
   }
   return sheet;
 }
 
+// Guests' text is public input: stop it being run as a spreadsheet formula
+// (e.g. a "name" of =IMPORTXML(...)) and cap its length.
+function cleanCell(value, maxLen) {
+  let text = String(value == null ? "" : value).replace(/[\\r\\n\\t]+/g, " ").trim().slice(0, maxLen || 200);
+  if (/^[=+\\-@]/.test(text)) text = "'" + text;
+  return text;
+}
+
+function jsonOut(obj) {
+  return ContentService.createTextOutput(JSON.stringify(obj)).setMimeType(ContentService.MimeType.JSON);
+}
+
+function doGet() {
+  return jsonOut({ ok: true, message: "Shagun Ledger is running. Paste this URL into the card builder." });
+}
+
 function doPost(e) {
   const lock = LockService.getScriptLock();
-  lock.waitLock(10000);
+  if (!lock.tryLock(15000)) return jsonOut({ ok: false, error: "busy" });
   try {
-    const data = JSON.parse((e && e.postData && e.postData.contents) || "{}");
+    let data = {};
+    try {
+      data = JSON.parse((e && e.postData && e.postData.contents) || "{}");
+    } catch (err) {
+      return jsonOut({ ok: false, error: "bad json" });
+    }
+
+    const refCode = String(data.refCode || "").trim().toUpperCase();
+    if (!/^SHG-[A-Z0-9]{4,8}$/.test(refCode)) return jsonOut({ ok: false, error: "bad ref" });
+
     const sheet = getOrCreateLedgerSheet();
     const now = new Date();
-    const refCode = String(data.refCode || "").trim();
-    const guestName = String(data.guestName || "Anonymous Guest").trim();
-    const amount = Number(data.amountInr) || 0;
-    const utr = String(data.utr || "").trim();
-    const blessing = String(data.blessing || "").trim();
+    const rawName = String(data.guestName || "").trim();
+    const hasRealName = rawName && rawName !== "Anonymous Guest";
+    const guestName = cleanCell(rawName || "Anonymous Guest", 60);
+    let amount = Math.floor(Number(data.amountInr) || 0);
+    if (amount < 0 || amount > 10000000) amount = 0;
+    const utr = String(data.utr || "").replace(/[^a-zA-Z0-9]/g, "").slice(0, 22).toUpperCase();
+    const blessing = cleanCell(data.blessing, 300);
     const status = data.event === "initiated" ? "UPI App Opened" : "Guest Confirmed";
 
     const values = sheet.getDataRange().getValues();
     let existingRow = -1;
-    if (refCode) {
-      for (let i = 1; i < values.length; i++) {
-        if (String(values[i][1]).trim() === refCode) { existingRow = i + 1; break; }
+    for (let i = values.length - 1; i >= 1; i--) {
+      if (String(values[i][1]).trim().toUpperCase() === refCode) {
+        existingRow = i + 1;
+        break;
       }
     }
+
     if (existingRow > 0) {
-      const curr = String(values[existingRow - 1][4] || "");
-      const next = curr.indexOf("VERIFIED") === 0 ? curr : status;
-      sheet.getRange(existingRow, 3).setValue(guestName);
+      const currentStatus = String(values[existingRow - 1][4] || "");
+      // Never downgrade: VERIFIED stays VERIFIED, Confirmed doesn't go back to "App Opened".
+      let nextStatus = status;
+      if (currentStatus.indexOf("VERIFIED") === 0) nextStatus = currentStatus;
+      else if (currentStatus === "Guest Confirmed" && status === "UPI App Opened") nextStatus = currentStatus;
+      if (hasRealName) sheet.getRange(existingRow, 3).setValue(guestName);
       if (amount > 0) sheet.getRange(existingRow, 4).setValue(amount);
-      sheet.getRange(existingRow, 5).setValue(next);
-      if (utr) sheet.getRange(existingRow, 6).setValue(utr);
+      sheet.getRange(existingRow, 5).setValue(nextStatus);
+      if (utr) sheet.getRange(existingRow, 6).setNumberFormat("@").setValue(utr);
       if (blessing) sheet.getRange(existingRow, 7).setValue(blessing);
       sheet.getRange(existingRow, 8).setValue(now);
     } else {
-      sheet.appendRow([now, refCode, guestName, amount, status, utr, blessing, now]);
+      sheet.appendRow([now, refCode, guestName, amount, status, "", blessing, now]);
+      if (utr) sheet.getRange(sheet.getLastRow(), 6).setNumberFormat("@").setValue(utr);
     }
-    return ContentService.createTextOutput(JSON.stringify({ ok: true })).setMimeType(ContentService.MimeType.JSON);
-  } finally { lock.releaseLock(); }
+
+    return jsonOut({ ok: true });
+  } finally {
+    lock.releaseLock();
+  }
 }
 
+/**
+ * Optional Zero-Cost Auto-Verification via Bank Credit Emails:
+ * In Apps Script -> Triggers -> Add Trigger -> verifyBankEmails -> Time-driven -> Every 5 minutes.
+ * Scans recent bank UPI credit alert emails in your Gmail for matching #SHG-XXXXXX ref codes.
+ * Note: not every bank includes the UPI note in its alert email — if yours doesn't, verify by UTR.
+ */
 function verifyBankEmails() {
   const sheet = getOrCreateLedgerSheet();
   const values = sheet.getDataRange().getValues();
   if (values.length <= 1) return;
-  const threads = GmailApp.search('newer_than:7d (credited OR UPI) "SHG-"', 0, 30);
+
+  const threads = GmailApp.search("newer_than:7d (credited OR UPI) SHG", 0, 50);
   if (!threads.length) return;
-  const combined = threads.flatMap(t => t.getMessages().map(m => (m.getSubject() + "\\n" + m.getPlainBody()).toUpperCase())).join("\\n---\\n");
+
+  const found = {};
+  threads.forEach(function (thread) {
+    thread.getMessages().forEach(function (msg) {
+      const text = (msg.getSubject() + "\\n" + msg.getPlainBody()).toUpperCase();
+      const matches = text.match(/SHG-[A-Z0-9]{4,8}\\b/g) || [];
+      matches.forEach(function (code) { found[code] = true; });
+    });
+  });
+
   for (let i = 1; i < values.length; i++) {
-    const ref = String(values[i][1] || "").trim().toUpperCase();
+    const refCode = String(values[i][1] || "").trim().toUpperCase();
     const status = String(values[i][4] || "");
-    if (ref && status.indexOf("VERIFIED") !== 0 && combined.indexOf(ref) !== -1) {
+    if (refCode && status.indexOf("VERIFIED") !== 0 && found[refCode]) {
       sheet.getRange(i + 1, 5).setValue("VERIFIED (Bank Email)");
       sheet.getRange(i + 1, 8).setValue(new Date());
     }
   }
-}`;
+}
+`;
 
+  const U = window.UpiHelper;
   let state = loadState();
   let photoImage = null;
   let activeTab = "card";
@@ -103,7 +160,16 @@ function verifyBankEmails() {
     try {
       const saved = localStorage.getItem(STORAGE_KEY);
       if (!saved) return { ...DEFAULT_STATE };
-      return { ...DEFAULT_STATE, ...JSON.parse(saved) };
+      const parsed = JSON.parse(saved);
+      const merged = { ...DEFAULT_STATE, ...(parsed && typeof parsed === "object" ? parsed : {}) };
+      // Guard against stale/corrupt saved values from older versions.
+      if (!window.WEDDING_THEMES[merged.themeId]) merged.themeId = DEFAULT_STATE.themeId;
+      if (!window.PRINT_FORMATS[merged.printFormat]) merged.printFormat = DEFAULT_STATE.printFormat;
+      if (merged.qrMode !== "website") merged.qrMode = "direct";
+      Object.keys(DEFAULT_STATE).forEach((key) => {
+        if (merged[key] === null || merged[key] === undefined) merged[key] = DEFAULT_STATE[key];
+      });
+      return merged;
     } catch (_) {
       return { ...DEFAULT_STATE };
     }
@@ -113,7 +179,12 @@ function verifyBankEmails() {
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
     } catch (_) {
-      // Ignore storage quota errors
+      // Storage full (usually a large photo) — keep working, just don't persist the photo.
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify({ ...state, photoDataUrl: "" }));
+      } catch (__) {
+        // Ignore
+      }
     }
   }
 
@@ -128,25 +199,83 @@ function verifyBankEmails() {
       photoImage = img;
       renderPreview();
     };
+    img.onerror = () => {
+      photoImage = null;
+      renderPreview();
+    };
     img.src = dataUrl;
   }
 
-  function resizeImageToDataUrl(file, maxSize, callback) {
+  function resizeImageToDataUrl(file, maxSize, callback, onError) {
+    if (!/^image\//i.test(file.type || "")) {
+      onError("Please choose a JPG, PNG or WebP image.");
+      return;
+    }
     const reader = new FileReader();
+    reader.onerror = () => onError("Could not read that file.");
     reader.onload = () => {
       const img = new Image();
+      img.onerror = () =>
+        onError("This image format isn't supported by your browser (iPhone HEIC? Export as JPG first).");
       img.onload = () => {
-        const scale = Math.min(1, maxSize / Math.max(img.width, img.height));
+        // Center-crop to a square — the card shows the photo in a circle.
+        const side = Math.min(img.width, img.height);
+        const sx = (img.width - side) / 2;
+        const sy = (img.height - side) / 2;
+        const out = Math.min(maxSize, side);
         const canvas = document.createElement("canvas");
-        canvas.width = Math.round(img.width * scale);
-        canvas.height = Math.round(img.height * scale);
+        canvas.width = out;
+        canvas.height = out;
         const ctx = canvas.getContext("2d");
-        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-        callback(canvas.toDataURL("image/jpeg", 0.86));
+        // JPEG has no transparency: paint white first so transparent PNGs don't turn black.
+        ctx.fillStyle = "#ffffff";
+        ctx.fillRect(0, 0, out, out);
+        ctx.drawImage(img, sx, sy, side, side, 0, 0, out, out);
+        callback(canvas.toDataURL("image/jpeg", 0.88));
       };
       img.src = reader.result;
     };
     reader.readAsDataURL(file);
+  }
+
+  function setStatus(id, text, kind) {
+    const el = $(id);
+    if (!el) return;
+    if (!text) {
+      el.textContent = "";
+      el.classList.add("hidden");
+      return;
+    }
+    el.textContent = text;
+    el.className = `status-text${kind ? ` ${kind}` : ""}`;
+  }
+
+  function getUpiProblem() {
+    const val = String(state.upiId || "").trim();
+    if (!val) return "No UPI ID entered — the QR will not work.";
+    if (U.isPlaceholderUpi(val)) return "The UPI ID is still the placeholder — the QR will not work.";
+    if (!U.isValidUpiId(val)) return "The UPI ID doesn't look valid (should be like name@bank).";
+    return "";
+  }
+
+  function getExportProblems(forWebsite) {
+    const problems = [];
+    const upiProblem = getUpiProblem();
+    if (upiProblem && (forWebsite || state.qrMode !== "website")) problems.push(upiProblem);
+    if (!forWebsite && state.qrMode === "website" && !U.isHttpUrl(state.websiteUrl)) {
+      problems.push("Website QR mode is on but the URL is missing/invalid, so the card falls back to a direct UPI QR.");
+    }
+    const fixed = String(state.fixedAmount || "").trim();
+    if (!forWebsite && state.qrMode !== "website" && fixed && !U.parsePositiveInt(fixed)) {
+      problems.push("The fixed amount isn't a whole number, so it is ignored (guests can enter any amount).");
+    }
+    return problems;
+  }
+
+  function confirmExport(forWebsite) {
+    const problems = getExportProblems(forWebsite);
+    if (!problems.length) return true;
+    return window.confirm(`Please check before continuing:\n\n• ${problems.join("\n• ")}\n\nContinue anyway?`);
   }
 
   function updateUpiValidation() {
@@ -178,6 +307,7 @@ function verifyBankEmails() {
       const btn = document.createElement("button");
       btn.type = "button";
       btn.className = `theme-btn${state.themeId === theme.id ? " active" : ""}`;
+      btn.setAttribute("aria-pressed", String(state.themeId === theme.id));
       btn.dataset.themeId = theme.id;
 
       const swatch = document.createElement("span");
@@ -206,6 +336,7 @@ function verifyBankEmails() {
       const btn = document.createElement("button");
       btn.type = "button";
       btn.className = `format-btn${state.printFormat === fmt.id ? " active" : ""}`;
+      btn.setAttribute("aria-pressed", String(state.printFormat === fmt.id));
       btn.dataset.formatId = fmt.id;
       btn.textContent = fmt.name;
 
@@ -226,6 +357,8 @@ function verifyBankEmails() {
   function syncModeUI() {
     $("mode-direct-btn").classList.toggle("active", state.qrMode !== "website");
     $("mode-website-btn").classList.toggle("active", state.qrMode === "website");
+    $("mode-direct-btn").setAttribute("aria-pressed", String(state.qrMode !== "website"));
+    $("mode-website-btn").setAttribute("aria-pressed", String(state.qrMode === "website"));
     $("direct-options").classList.toggle("hidden", state.qrMode === "website");
     $("website-options").classList.toggle("hidden", state.qrMode !== "website");
   }
@@ -244,9 +377,64 @@ function verifyBankEmails() {
     $("web-preview-msg").textContent =
       state.welcomeMessage || "Your presence and blessings are our greatest gift.";
 
+    const cfg = window.CardExporter.buildGuestConfig(state);
+    const pills = $("web-preview-pills");
+    pills.textContent = "";
+    cfg.presetAmounts.forEach((amt) => {
+      const pill = document.createElement("span");
+      pill.className = "web-preview-pill";
+      pill.textContent = U.formatInr(amt);
+      if (amt === cfg.defaultAmount) {
+        pill.style.borderColor = theme.primary;
+        pill.style.color = theme.primary;
+        pill.style.fontWeight = "700";
+      }
+      pills.appendChild(pill);
+    });
+
     const ctaEl = $("web-preview-cta");
     ctaEl.style.backgroundColor = theme.primary;
-    ctaEl.textContent = `Pay ₹1,001 via UPI (${state.upiId || "yourname@okicici"})`;
+    ctaEl.textContent = `Pay ${U.formatInr(cfg.defaultAmount)} via UPI`;
+  }
+
+  function updateFieldValidation() {
+    const fixed = String(state.fixedAmount || "").trim();
+    if (fixed && !U.parsePositiveInt(fixed)) {
+      setStatus("fixed-amount-status", "Enter a whole rupee amount like 1001 (no decimals).", "warn");
+    } else if (fixed && U.parsePositiveInt(fixed) > 100000) {
+      setStatus("fixed-amount-status", "Note: most banks cap UPI at ₹1,00,000 per transaction.", "warn");
+    } else {
+      setStatus("fixed-amount-status", "");
+    }
+
+    const url = String(state.websiteUrl || "").trim();
+    if (state.qrMode === "website") {
+      if (!url) {
+        setStatus("website-url-status", "Paste your hosted page URL — until then the card shows a direct UPI QR.", "warn");
+      } else if (!U.isHttpUrl(url)) {
+        setStatus("website-url-status", "URL must start with https:// — the card shows a direct UPI QR until it's fixed.", "warn");
+      } else if (!U.isHttpsUrl(url)) {
+        setStatus("website-url-status", "Tip: use https:// — some phones warn guests about http:// links.", "warn");
+      } else {
+        setStatus("website-url-status", "Website QR active.", "ok");
+      }
+    } else {
+      setStatus("website-url-status", "");
+    }
+
+    const amountsRaw = Array.isArray(state.presetAmounts)
+      ? state.presetAmounts.join(", ")
+      : String(state.presetAmounts || "").trim();
+    const presets = U.parseAmountList(state.presetAmounts);
+    const defRaw = String(state.defaultAmount || "").trim();
+    const def = U.parsePositiveInt(defRaw);
+    if (amountsRaw && !presets.length) {
+      setStatus("amounts-status", "Couldn't read those amounts — using the default set (₹501 … ₹11,001).", "warn");
+    } else if (defRaw && !def) {
+      setStatus("amounts-status", "Pre-selected amount must be a whole number.", "warn");
+    } else {
+      setStatus("amounts-status", "Separate amounts with commas. Up to 8 amounts.", "");
+    }
   }
 
   function updateLedgerStatus() {
@@ -258,11 +446,17 @@ function verifyBankEmails() {
       el.className = "status-text";
       return;
     }
-    if (/^https:\/\/script\.google\.com\/macros\/s\/.+\/exec/i.test(val) || /^https:\/\//i.test(val)) {
-      el.textContent = "Ledger webhook connected — included in your Standalone Website (.html) export.";
+    if (/^https:\/\/script\.google\.com\/macros\/s\/[^/]+\/exec\/?$/i.test(val)) {
+      el.textContent = "Ledger connected — included in your Standalone Website (.html) export.";
+      el.className = "status-text ok";
+    } else if (/^https:\/\/script\.google\.com\/.*\/dev\/?$/i.test(val)) {
+      el.textContent = "This is a test (/dev) URL that only works for you. Use the /exec URL from Deploy → New deployment.";
+      el.className = "status-text warn";
+    } else if (U.isHttpsUrl(val)) {
+      el.textContent = "Custom https endpoint — will receive JSON POSTs from the guest page.";
       el.className = "status-text ok";
     } else {
-      el.textContent = "Please enter a valid https:// Web App URL.";
+      el.textContent = "Please enter a valid https:// Web App URL (ending in /exec).";
       el.className = "status-text warn";
     }
   }
@@ -270,6 +464,7 @@ function verifyBankEmails() {
   function renderPreview() {
     updateUpiValidation();
     updateLedgerStatus();
+    updateFieldValidation();
     window.CardRenderer.renderCardToCanvas($("card-preview-canvas"), state, {
       targetWidth: 900,
       photoImage
@@ -288,6 +483,11 @@ function verifyBankEmails() {
     $("fixed-amount").value = state.fixedAmount;
     $("website-url").value = state.websiteUrl;
     $("ledger-url").value = state.ledgerUrl || "";
+    $("preset-amounts").value = Array.isArray(state.presetAmounts)
+      ? state.presetAmounts.join(", ")
+      : String(state.presetAmounts || "");
+    $("default-amount").value = state.defaultAmount ? String(state.defaultAmount) : "";
+    $("note-prefix").value = state.notePrefix || "";
     $("remove-photo-btn").classList.toggle("hidden", !state.photoDataUrl);
   }
 
@@ -303,6 +503,8 @@ function verifyBankEmails() {
     activeTab = tab;
     $("tab-card-btn").classList.toggle("active", tab === "card");
     $("tab-web-btn").classList.toggle("active", tab === "web");
+    $("tab-card-btn").setAttribute("aria-pressed", String(tab === "card"));
+    $("tab-web-btn").setAttribute("aria-pressed", String(tab === "web"));
     $("card-stage").classList.toggle("hidden", tab !== "card");
     $("web-stage").classList.toggle("hidden", tab !== "web");
   }
@@ -335,31 +537,58 @@ function verifyBankEmails() {
     bindInput("fixed-amount", "fixedAmount");
     bindInput("website-url", "websiteUrl");
     bindInput("ledger-url", "ledgerUrl");
+    bindInput("preset-amounts", "presetAmounts");
+    bindInput("default-amount", "defaultAmount");
+    bindInput("note-prefix", "notePrefix");
 
     $("apps-script-code").textContent = APPS_SCRIPT_SNIPPET;
+
+    const closeLedgerModal = () => {
+      $("ledger-modal").classList.add("hidden");
+      $("open-ledger-guide-btn").focus();
+    };
 
     $("open-ledger-guide-btn").addEventListener("click", () => {
       $("copy-script-status").textContent = "";
       $("ledger-modal").classList.remove("hidden");
+      $("close-ledger-modal-btn").focus();
     });
 
-    $("close-ledger-modal-btn").addEventListener("click", () => {
-      $("ledger-modal").classList.add("hidden");
-    });
+    $("close-ledger-modal-btn").addEventListener("click", closeLedgerModal);
 
     $("ledger-modal").addEventListener("click", (e) => {
-      if (e.target === $("ledger-modal")) $("ledger-modal").classList.add("hidden");
+      if (e.target === $("ledger-modal")) closeLedgerModal();
+    });
+
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape" && !$("ledger-modal").classList.contains("hidden")) closeLedgerModal();
     });
 
     $("copy-script-btn").addEventListener("click", async () => {
+      let ok = false;
       try {
-        await navigator.clipboard.writeText(APPS_SCRIPT_SNIPPET);
-        $("copy-script-status").textContent = "Copied Apps Script!";
-        $("copy-script-status").className = "status-text ok";
+        if (navigator.clipboard && window.isSecureContext) {
+          await navigator.clipboard.writeText(APPS_SCRIPT_SNIPPET);
+          ok = true;
+        }
       } catch (_) {
-        $("copy-script-status").textContent = "Copy failed — select from box above.";
-        $("copy-script-status").className = "status-text warn";
+        ok = false;
       }
+      if (!ok) {
+        // Fallback for http:// or file:// pages: select the code box and use execCommand.
+        try {
+          const range = document.createRange();
+          range.selectNodeContents($("apps-script-code"));
+          const sel = window.getSelection();
+          sel.removeAllRanges();
+          sel.addRange(range);
+          ok = document.execCommand("copy");
+        } catch (_) {
+          ok = false;
+        }
+      }
+      $("copy-script-status").textContent = ok ? "Copied Apps Script!" : "Copy failed — select the code above and copy manually.";
+      $("copy-script-status").className = `status-text ${ok ? "ok" : "warn"}`;
     });
 
     $("mode-direct-btn").addEventListener("click", () => {
@@ -379,12 +608,23 @@ function verifyBankEmails() {
     $("photo-upload").addEventListener("change", (e) => {
       const file = e.target.files && e.target.files[0];
       if (!file) return;
-      resizeImageToDataUrl(file, 512, (dataUrl) => {
-        state.photoDataUrl = dataUrl;
-        saveState();
-        $("remove-photo-btn").classList.remove("hidden");
-        loadPhotoObject(dataUrl);
-      });
+      resizeImageToDataUrl(
+        file,
+        640,
+        (dataUrl) => {
+          state.photoDataUrl = dataUrl;
+          saveState();
+          $("remove-photo-btn").classList.remove("hidden");
+          $("photo-status").textContent = "Photo added (processed locally in your browser).";
+          $("photo-status").className = "status-text ok";
+          loadPhotoObject(dataUrl);
+        },
+        (message) => {
+          $("photo-upload").value = "";
+          $("photo-status").textContent = message;
+          $("photo-status").className = "status-text warn";
+        }
+      );
     });
 
     $("remove-photo-btn").addEventListener("click", () => {
@@ -399,6 +639,7 @@ function verifyBankEmails() {
     $("tab-web-btn").addEventListener("click", () => setTab("web"));
 
     $("download-pdf-btn").addEventListener("click", () => {
+      if (!confirmExport(false)) return;
       try {
         window.CardExporter.downloadPdf(state, photoImage);
         setFeedback("Print-ready PDF downloaded!", false);
@@ -407,9 +648,10 @@ function verifyBankEmails() {
       }
     });
 
-    $("download-png-btn").addEventListener("click", () => {
+    $("download-png-btn").addEventListener("click", async () => {
+      if (!confirmExport(false)) return;
       try {
-        window.CardExporter.downloadPng(state, photoImage);
+        await window.CardExporter.downloadPng(state, photoImage);
         setFeedback("High-res 300 DPI PNG downloaded!", false);
       } catch (err) {
         setFeedback(err.message || "Could not generate PNG.", true);
@@ -417,6 +659,7 @@ function verifyBankEmails() {
     });
 
     $("download-html-btn").addEventListener("click", async () => {
+      if (!confirmExport(true)) return;
       try {
         setFeedback("Bundling your standalone wedding website...", false);
         await window.CardExporter.downloadStandaloneHtml(state);
@@ -427,18 +670,29 @@ function verifyBankEmails() {
     });
 
     $("print-card-btn").addEventListener("click", () => {
-      const fmt = window.PRINT_FORMATS[state.printFormat] || window.PRINT_FORMATS.a5;
-      const printCanvas = document.createElement("canvas");
-      window.CardRenderer.renderCardToCanvas(printCanvas, state, {
-        targetWidth: fmt.widthPx,
-        photoImage
-      });
-      $("print-target-img").src = printCanvas.toDataURL("image/png");
-      window.print();
+      if (!confirmExport(false)) return;
+      const { canvas, fmt } = window.CardExporter.renderPrintCanvas(state, photoImage);
+      // Print at the exact paper size, edge to edge.
+      $("print-page-style").textContent =
+        `@media print { @page { size: ${fmt.widthMm}mm ${fmt.heightMm}mm; margin: 0; } ` +
+        `.print-only img { width: ${fmt.widthMm}mm; height: ${fmt.heightMm}mm; max-width: none; max-height: none; display: block; } }`;
+      const img = $("print-target-img");
+      const doPrint = () => {
+        img.onload = null;
+        window.print();
+      };
+      // Wait for the image to decode, otherwise browsers often print a blank page.
+      img.onload = doPrint;
+      img.src = canvas.toDataURL("image/png");
+      if (img.complete && img.naturalWidth) doPrint();
     });
 
     $("reset-btn").addEventListener("click", () => {
+      if (!window.confirm("Reset all fields (including your UPI ID and photo) to the defaults?")) return;
       state = { ...DEFAULT_STATE };
+      $("photo-upload").value = "";
+      $("photo-status").textContent = "Processed locally in your browser.";
+      $("photo-status").className = "status-text";
       saveState();
       syncInputsFromState();
       renderThemeButtons();

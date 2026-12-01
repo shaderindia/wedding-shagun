@@ -4,6 +4,8 @@
 (function (global) {
   "use strict";
 
+  const DEFAULT_PRESETS = [501, 1001, 2101, 5101, 11001];
+
   function makeSlug(state) {
     const names = global.CardRenderer.getDisplayNames(state)
       .toLowerCase()
@@ -21,70 +23,116 @@
     document.body.removeChild(a);
   }
 
-  function downloadPng(state, photoImage) {
+  function downloadBlob(blob, filename) {
+    const blobUrl = URL.createObjectURL(blob);
+    triggerDownload(blobUrl, filename);
+    window.setTimeout(() => URL.revokeObjectURL(blobUrl), 10000);
+  }
+
+  function renderPrintCanvas(state, photoImage) {
     const fmt = global.PRINT_FORMATS[state.printFormat] || global.PRINT_FORMATS.a5;
     const canvas = document.createElement("canvas");
     global.CardRenderer.renderCardToCanvas(canvas, state, {
       targetWidth: fmt.widthPx,
       photoImage
     });
-    const dataUrl = canvas.toDataURL("image/png");
-    triggerDownload(dataUrl, `${makeSlug(state)}-blessings-card.png`);
+    return { canvas, fmt };
+  }
+
+  /**
+   * Uses a Blob instead of a multi‑MB data: URL — large data URLs silently fail
+   * to download on some mobile browsers.
+   */
+  function downloadPng(state, photoImage) {
+    const { canvas } = renderPrintCanvas(state, photoImage);
+    const filename = `${makeSlug(state)}-blessings-card.png`;
+    return new Promise((resolve, reject) => {
+      if (typeof canvas.toBlob !== "function") {
+        triggerDownload(canvas.toDataURL("image/png"), filename);
+        resolve();
+        return;
+      }
+      canvas.toBlob((blob) => {
+        if (!blob) {
+          reject(new Error("Could not generate PNG (canvas too large for this device)."));
+          return;
+        }
+        downloadBlob(blob, filename);
+        resolve();
+      }, "image/png");
+    });
   }
 
   function downloadPdf(state, photoImage) {
     if (!global.jspdf || typeof global.jspdf.jsPDF !== "function") {
       throw new Error("PDF engine failed to load.");
     }
-    const fmt = global.PRINT_FORMATS[state.printFormat] || global.PRINT_FORMATS.a5;
-    const canvas = document.createElement("canvas");
-    global.CardRenderer.renderCardToCanvas(canvas, state, {
-      targetWidth: fmt.widthPx,
-      photoImage
-    });
+    const { canvas, fmt } = renderPrintCanvas(state, photoImage);
 
-    const imgData = canvas.toDataURL("image/jpeg", 0.96);
+    // PNG keeps QR edges perfectly crisp (JPEG artefacts can hurt scanning on cheap printers).
+    const imgData = canvas.toDataURL("image/png");
     const pdf = new global.jspdf.jsPDF({
       orientation: "portrait",
       unit: "mm",
       format: [fmt.widthMm, fmt.heightMm],
       compress: true
     });
-    pdf.addImage(imgData, "JPEG", 0, 0, fmt.widthMm, fmt.heightMm, undefined, "FAST");
+    pdf.setProperties({
+      title: `${global.CardRenderer.getDisplayNames(state)} — Wedding Blessings Card`,
+      subject: "Wedding Shagun UPI QR Card",
+      creator: "Wedding Blessings Card & Shagun QR Maker"
+    });
+    pdf.addImage(imgData, "PNG", 0, 0, fmt.widthMm, fmt.heightMm, undefined, "FAST");
     pdf.save(`${makeSlug(state)}-blessings-card.pdf`);
   }
 
   function safeJsonEmbed(obj) {
-    return JSON.stringify(obj).replace(/</g, "\\u003c").replace(/>/g, "\\u003e");
+    return JSON.stringify(obj)
+      .replace(/</g, "\\u003c")
+      .replace(/>/g, "\\u003e")
+      .replace(/\u2028/g, "\\u2028")
+      .replace(/\u2029/g, "\\u2029");
   }
 
-  async function downloadStandaloneHtml(state) {
-    const [cssRes, upiRes, qrRes, appRes, htmlRes] = await Promise.all([
-      fetch("./css/styles.css"),
-      fetch("./js/upi.js"),
-      fetch("./js/qrcode.min.js"),
-      fetch("./js/app.js"),
-      fetch("./guest.html")
-    ]);
+  /** Prevents inlined code from closing the surrounding <script>/<style> tag early. */
+  function escapeInlineScript(code) {
+    return String(code).replace(/<\/(script)/gi, "<\\/$1").replace(/<!--/g, "<\\!--");
+  }
 
-    if (!cssRes.ok || !upiRes.ok || !qrRes.ok || !appRes.ok || !htmlRes.ok) {
-      throw new Error("Unable to bundle local assets for standalone export.");
+  function escapeInlineStyle(css) {
+    return String(css).replace(/<\/(style)/gi, "<\\/$1");
+  }
+
+  /**
+   * String.prototype.replace treats "$&", "$'", "$1"… in a *string* replacement
+   * as special patterns, which can corrupt inlined JS/CSS or user text.
+   * Always replace with a function, and fail loudly if a tag is missing.
+   */
+  function replaceExact(html, needle, replacement) {
+    if (html.indexOf(needle) === -1) {
+      throw new Error(`Export template is missing: ${needle}`);
     }
+    return html.replace(needle, () => replacement);
+  }
 
-    const [cssText, upiText, qrText, appText, guestTemplate] = await Promise.all([
-      cssRes.text(),
-      upiRes.text(),
-      qrRes.text(),
-      appRes.text(),
-      htmlRes.text()
-    ]);
+  async function fetchText(path) {
+    const res = await fetch(path, { cache: "no-cache" });
+    if (!res.ok) throw new Error(`Could not load ${path} (HTTP ${res.status}).`);
+    return res.text();
+  }
 
-    const theme = global.WEDDING_THEMES[state.themeId] || global.WEDDING_THEMES.maroon;
-    const configObj = {
+  function buildGuestConfig(state) {
+    const U = global.UpiHelper;
+    const presets = U.parseAmountList(state.presetAmounts);
+    const finalPresets = presets.length ? presets : DEFAULT_PRESETS.slice();
+    const defaultAmount = U.parsePositiveInt(state.defaultAmount) || finalPresets[Math.min(1, finalPresets.length - 1)];
+    const ledgerUrl = String(state.ledgerUrl || "").trim();
+
+    return {
       coupleNames: global.CardRenderer.getDisplayNames(state),
       monogram: global.CardRenderer.getMonogram(state),
       weddingDate: String(state.weddingDate || "").trim() || "Wedding Celebration",
-      venue: String(state.venue || "").trim() || "With Family & Friends",
+      venue: String(state.venue || "").trim(),
       welcomeMessage:
         String(state.welcomeMessage || "").trim() ||
         "Your presence and blessings are our greatest gift. If you wish to send us Shagun, you can do so seamlessly below.",
@@ -94,35 +142,74 @@
         String(state.payeeName || "").trim() ||
         global.CardRenderer.getDisplayNames(state),
       currency: "INR",
-      defaultNotePrefix: String(state.notePrefix || "Wedding Shagun").trim(),
-      presetAmounts: state.presetAmounts && state.presetAmounts.length
-        ? state.presetAmounts
-        : [501, 1001, 2101, 5101, 11001],
-      defaultAmount: state.defaultAmount || 1001,
-      blessingEndpoint: String(state.ledgerUrl || "").trim()
+      defaultNotePrefix: String(state.notePrefix || "Wedding Shagun").trim() || "Wedding Shagun",
+      presetAmounts: finalPresets,
+      defaultAmount,
+      blessingEndpoint: U.isHttpsUrl(ledgerUrl) ? ledgerUrl : "",
+      posterHeading: "Send Your Blessings & Shagun",
+      posterSubheading: "Scan to bless the newlyweds via any UPI app"
     };
+  }
+
+  async function downloadStandaloneHtml(state) {
+    if (window.location.protocol === "file:") {
+      throw new Error(
+        "Standalone website export needs the builder to be opened over http(s) (e.g. GitHub Pages, Netlify, or `npx serve`). Browsers block reading local files."
+      );
+    }
+
+    const [cssText, upiText, qrText, appText, guestTemplate] = await Promise.all([
+      fetchText("./css/styles.css"),
+      fetchText("./js/upi.js"),
+      fetchText("./js/qrcode.min.js"),
+      fetchText("./js/app.js"),
+      fetchText("./guest.html")
+    ]);
+
+    const theme = global.WEDDING_THEMES[state.themeId] || global.WEDDING_THEMES.maroon;
+    const configObj = buildGuestConfig(state);
 
     const themeVarsCss = `:root { --bg-ivory: ${theme.bg}; --bg-card: ${theme.cardBg}; --bg-soft: ${theme.softBg}; --maroon: ${theme.primary}; --maroon-dark: ${theme.primaryDark}; --gold: ${theme.accent}; --gold-light: ${theme.accentSoft}; --text-main: ${theme.text}; --text-muted: ${theme.muted}; }`;
 
-    let bundled = guestTemplate
-      .replace('<link rel="stylesheet" href="./css/styles.css" />', `<style>\n${cssText}\n${themeVarsCss}\n</style>`)
-      .replace('<script src="./js/qrcode.min.js"></script>', `<script>\n${qrText}\n</script>`)
-      .replace(
-        '<script src="./js/config.js"></script>',
-        `<script>window.WEDDING_CONFIG = ${safeJsonEmbed(configObj)};</script>`
-      )
-      .replace('<script src="./js/upi.js"></script>', `<script>\n${upiText}\n</script>`)
-      .replace('<script src="./js/app.js"></script>', `<script>\n${appText}\n</script>`);
+    let bundled = guestTemplate;
+    bundled = replaceExact(
+      bundled,
+      '<link rel="stylesheet" href="./css/styles.css" />',
+      `<style>\n${escapeInlineStyle(cssText)}\n${themeVarsCss}\n</style>`
+    );
+    bundled = replaceExact(
+      bundled,
+      '<script src="./js/qrcode.min.js"></script>',
+      `<script>\n${escapeInlineScript(qrText)}\n</script>`
+    );
+    bundled = replaceExact(
+      bundled,
+      '<script src="./js/config.js"></script>',
+      `<script>window.WEDDING_CONFIG = ${safeJsonEmbed(configObj)};</script>`
+    );
+    bundled = replaceExact(
+      bundled,
+      '<script src="./js/upi.js"></script>',
+      `<script>\n${escapeInlineScript(upiText)}\n</script>`
+    );
+    bundled = replaceExact(
+      bundled,
+      '<script src="./js/app.js"></script>',
+      `<script>\n${escapeInlineScript(appText)}\n</script>`
+    );
+    bundled = bundled.replace(
+      /<meta name="theme-color" content="[^"]*"\s*\/>/,
+      () => `<meta name="theme-color" content="${theme.primary}" />`
+    );
 
-    const blob = new Blob([bundled], { type: "text/html;charset=utf-8" });
-    const blobUrl = URL.createObjectURL(blob);
-    triggerDownload(blobUrl, `${makeSlug(state)}-shagun-website.html`);
-    window.setTimeout(() => URL.revokeObjectURL(blobUrl), 5000);
+    downloadBlob(new Blob([bundled], { type: "text/html;charset=utf-8" }), `${makeSlug(state)}-shagun-website.html`);
   }
 
   global.CardExporter = {
     downloadPng,
     downloadPdf,
-    downloadStandaloneHtml
+    downloadStandaloneHtml,
+    buildGuestConfig,
+    renderPrintCanvas
   };
 })(window);

@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta name="theme-color" content="#6b1d2f" />
   <title>Wedding Shagun — Bless the Newlyweds</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22%3E%3Ctext y=%22.9em%22 font-size=%2290%22%3E%F0%9F%AA%B7%3C/text%3E%3C/svg%3E" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link
@@ -19,8 +20,8 @@
     <div id="setup-banner" class="setup-banner hidden" role="status">
       <span>⚠️</span>
       <div>
-        <strong>Setup reminder:</strong> You are currently using the placeholder UPI ID
-        <code>yourname@okicici</code>. Update <code>js/config.js</code> with your real UPI ID before printing or sharing QR codes.
+        <strong>Setup reminder:</strong> This page does not have a real UPI ID yet. Set your UPI ID in the
+        card builder (or in <code>js/config.js</code>) before printing or sharing QR codes.
       </div>
     </div>
 
@@ -93,7 +94,7 @@
       <section class="section-block" aria-labelledby="pay-heading">
         <div class="section-label">
           <span id="pay-heading">3. Send via Any UPI App</span>
-          <span id="ref-code-badge" class="ref-badge">Ref: #SHG-0000</span>
+          <span id="ref-code-badge" class="ref-badge">Ref: #SHG-······</span>
         </div>
 
         <a id="pay-upi-btn" class="btn-primary" href="#">
@@ -101,6 +102,9 @@
         </a>
         <p class="field-hint">
           Works with GPay, PhonePe, Paytm, BHIM &amp; banking apps. If your browser blocks app launch, scan or copy below.
+        </p>
+        <p id="desktop-hint" class="field-hint hidden">
+          On a computer? Open your UPI app on your phone and scan the QR code below instead.
         </p>
 
         <div class="fallback-card">
@@ -188,7 +192,8 @@
             id="utr-input"
             class="input-field"
             type="text"
-            inputmode="numeric"
+            inputmode="text"
+            autocomplete="off"
             maxlength="22"
             placeholder="e.g., 432198765432 (from GPay/PhonePe)"
             aria-label="Optional UPI Reference or UTR number"

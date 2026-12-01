@@ -24,6 +24,28 @@
     return lines;
   }
 
+  /**
+   * Shrinks the font until text fits maxWidth; adds an ellipsis if even the
+   * minimum size overflows. Prevents long venues / UPI IDs / URLs from
+   * running off the printed card.
+   */
+  function fitText(ctx, text, maxWidth, fontTemplate, startPx, minPx) {
+    let size = startPx;
+    ctx.font = fontTemplate(Math.round(size));
+    while (ctx.measureText(text).width > maxWidth && size > minPx) {
+      size -= Math.max(1, startPx * 0.04);
+      ctx.font = fontTemplate(Math.round(size));
+    }
+    let out = String(text);
+    if (ctx.measureText(out).width > maxWidth) {
+      while (out.length > 1 && ctx.measureText(`${out}…`).width > maxWidth) {
+        out = out.slice(0, -1);
+      }
+      out = `${out.trimEnd()}…`;
+    }
+    return out;
+  }
+
   function drawRoundedRect(ctx, x, y, w, h, r) {
     const radius = Math.min(r, w / 2, h / 2);
     ctx.beginPath();
@@ -64,13 +86,17 @@
   function getMonogram(state) {
     const b = String(state.brideName || "").trim();
     const g = String(state.groomName || "").trim();
-    const bInit = b ? b[0].toUpperCase() : "B";
-    const gInit = g ? g[0].toUpperCase() : "G";
+    const bInit = b ? Array.from(b)[0].toUpperCase() : "B";
+    const gInit = g ? Array.from(g)[0].toUpperCase() : "G";
     return `${bInit} & ${gInit}`;
   }
 
+  function isWebsiteMode(state) {
+    return state.qrMode === "website" && global.UpiHelper.isHttpUrl(state.websiteUrl);
+  }
+
   function getQrPayload(state) {
-    if (state.qrMode === "website" && String(state.websiteUrl || "").trim()) {
+    if (isWebsiteMode(state)) {
       return String(state.websiteUrl).trim();
     }
     return global.UpiHelper.buildUpiUri({
@@ -188,8 +214,15 @@
       ctx.fillStyle = theme.primary;
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
-      ctx.font = `700 ${Math.round(42 * s)}px "Cormorant Garamond", Georgia, serif`;
-      ctx.fillText(getMonogram(state), w / 2, crestY + 2 * s);
+      const mono = fitText(
+        ctx,
+        getMonogram(state),
+        crestR * 1.6,
+        (px) => `700 ${px}px "Cormorant Garamond", Georgia, serif`,
+        42 * s,
+        24 * s
+      );
+      ctx.fillText(mono, w / 2, crestY + 2 * s);
     }
     ctx.restore();
 
@@ -198,19 +231,28 @@
     ctx.textBaseline = "alphabetic";
     ctx.fillStyle = theme.accent;
     ctx.font = `700 ${Math.round(20 * s)}px "Plus Jakarta Sans", sans-serif`;
-    const eyebrow = String(state.eyebrow || "SHUBH VIVAH • WEDDING BLESSINGS").toUpperCase();
+    const eyebrow = fitText(
+      ctx,
+      String(state.eyebrow || "SHUBH VIVAH • WEDDING BLESSINGS").toUpperCase(),
+      w - 200 * s,
+      (px) => `700 ${px}px "Plus Jakarta Sans", sans-serif`,
+      20 * s,
+      14 * s
+    );
     ctx.fillText(eyebrow, w / 2, 276 * s);
 
     // Bride & Groom Title (auto-fit width)
     const names = getDisplayNames(state);
-    let nameSize = 84 * s;
-    ctx.font = `700 ${Math.round(nameSize)}px "Cormorant Garamond", Georgia, serif`;
-    while (ctx.measureText(names).width > w - 180 * s && nameSize > 42 * s) {
-      nameSize -= 3 * s;
-      ctx.font = `700 ${Math.round(nameSize)}px "Cormorant Garamond", Georgia, serif`;
-    }
+    const namesFitted = fitText(
+      ctx,
+      names,
+      w - 180 * s,
+      (px) => `700 ${px}px "Cormorant Garamond", Georgia, serif`,
+      84 * s,
+      42 * s
+    );
     ctx.fillStyle = theme.primary;
-    ctx.fillText(names, w / 2, 354 * s);
+    ctx.fillText(namesFitted, w / 2, 354 * s);
 
     // Date & Venue
     const datePart = String(state.weddingDate || "").trim();
@@ -219,8 +261,15 @@
     let nextY = 398 * s;
     if (metaText) {
       ctx.fillStyle = theme.muted;
-      ctx.font = `600 ${Math.round(24 * s)}px "Plus Jakarta Sans", sans-serif`;
-      ctx.fillText(metaText, w / 2, nextY);
+      const metaFitted = fitText(
+        ctx,
+        metaText,
+        w - 200 * s,
+        (px) => `600 ${px}px "Plus Jakarta Sans", sans-serif`,
+        24 * s,
+        17 * s
+      );
+      ctx.fillText(metaFitted, w / 2, nextY);
       nextY += 34 * s;
     }
 
@@ -239,7 +288,15 @@
     const msg =
       String(state.welcomeMessage || "").trim() ||
       "Your presence is our greatest gift. Scan below to send your blessings & Shagun.";
-    const msgLines = wrapLines(ctx, msg, w - 210 * s).slice(0, 3);
+    const allLines = wrapLines(ctx, msg, w - 210 * s);
+    const msgLines = allLines.slice(0, 3);
+    if (allLines.length > 3) {
+      let last = msgLines[2];
+      while (last.length > 1 && ctx.measureText(`${last}…`).width > w - 210 * s) {
+        last = last.slice(0, -1);
+      }
+      msgLines[2] = `${last.trimEnd()}…`;
+    }
     msgLines.forEach((line) => {
       ctx.fillText(line, w / 2, nextY);
       nextY += 36 * s;
@@ -266,7 +323,7 @@
     ctx.fillStyle = theme.primary;
     ctx.font = `700 ${Math.round(28 * s)}px "Plus Jakarta Sans", sans-serif`;
 
-    if (state.qrMode === "website" && String(state.websiteUrl || "").trim()) {
+    if (isWebsiteMode(state)) {
       ctx.fillText("Scan to Choose Shagun & Send a Wish", w / 2, infoY);
       infoY += 36 * s;
       ctx.fillStyle = theme.muted;
@@ -274,8 +331,16 @@
       ctx.fillText("1. Scan with Camera   •   2. Pick Amount   •   3. Pay via UPI", w / 2, infoY);
       infoY += 38 * s;
       ctx.fillStyle = theme.text;
-      ctx.font = `600 ${Math.round(20 * s)}px ui-monospace, Consolas, monospace`;
-      ctx.fillText(String(state.websiteUrl).trim().slice(0, 56), w / 2, infoY);
+      const urlText = String(state.websiteUrl).trim().replace(/^https?:\/\//i, "");
+      const urlFitted = fitText(
+        ctx,
+        urlText,
+        w - 200 * s,
+        (px) => `600 ${px}px ui-monospace, Consolas, monospace`,
+        20 * s,
+        14 * s
+      );
+      ctx.fillText(urlFitted, w / 2, infoY);
     } else {
       const fixedAmt = global.UpiHelper.parsePositiveInt(state.fixedAmount);
       const heading = fixedAmt
@@ -291,8 +356,14 @@
 
       // UPI ID Pill
       const upiDisplay = String(state.upiId || "yourname@okicici").trim();
-      const pillLabel = `UPI ID: ${upiDisplay}`;
-      ctx.font = `700 ${Math.round(24 * s)}px ui-monospace, Consolas, monospace`;
+      const pillLabel = fitText(
+        ctx,
+        `UPI ID: ${upiDisplay}`,
+        w - 244 * s,
+        (px) => `700 ${px}px ui-monospace, Consolas, monospace`,
+        24 * s,
+        16 * s
+      );
       const pillW = Math.min(w - 180 * s, Math.max(360 * s, ctx.measureText(pillLabel).width + 64 * s));
       const pillH = 54 * s;
       const pillX = (w - pillW) / 2;
@@ -310,8 +381,15 @@
 
       if (String(state.payeeName || "").trim()) {
         ctx.fillStyle = theme.muted;
-        ctx.font = `500 ${Math.round(21 * s)}px "Plus Jakarta Sans", sans-serif`;
-        ctx.fillText(`Payee: ${String(state.payeeName).trim()}`, w / 2, infoY);
+        const payeeFitted = fitText(
+          ctx,
+          `Payee: ${String(state.payeeName).trim()}`,
+          w - 200 * s,
+          (px) => `500 ${px}px "Plus Jakarta Sans", sans-serif`,
+          21 * s,
+          15 * s
+        );
+        ctx.fillText(payeeFitted, w / 2, infoY);
       }
     }
 
@@ -325,6 +403,7 @@
     getDisplayNames,
     getMonogram,
     getQrPayload,
+    isWebsiteMode,
     renderCardToCanvas
   };
 })(window);
