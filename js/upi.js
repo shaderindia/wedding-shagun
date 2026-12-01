@@ -60,12 +60,18 @@
     return !normalized || normalized === "yourname@okicici" || normalized === "example@upi";
   }
 
+  function isValidUpiId(upiId) {
+    const trimmed = String(upiId || "").trim();
+    return /^[a-zA-Z0-9._-]{2,}@[a-zA-Z0-9.-]{2,}$/.test(trimmed);
+  }
+
   global.UpiHelper = {
     parsePositiveInt,
     formatInr,
     sanitizeText,
     buildTransactionNote,
     buildUpiUri,
-    isPlaceholderUpi
+    isPlaceholderUpi,
+    isValidUpiId
   };
 })(window);

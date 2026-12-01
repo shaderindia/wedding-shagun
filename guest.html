@@ -1,0 +1,191 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#6b1d2f" />
+  <title>Wedding Shagun — Bless the Newlyweds</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap"
+    rel="stylesheet"
+  />
+  <link rel="stylesheet" href="./css/styles.css" />
+</head>
+<body>
+  <!-- Guest Shagun View -->
+  <main id="guest-view" class="page-shell">
+    <div id="setup-banner" class="setup-banner hidden" role="status">
+      <span>⚠️</span>
+      <div>
+        <strong>Setup reminder:</strong> You are currently using the placeholder UPI ID
+        <code>yourname@okicici</code>. Update <code>js/config.js</code> with your real UPI ID before printing or sharing QR codes.
+      </div>
+    </div>
+
+    <article class="wedding-card">
+      <header class="hero">
+        <div id="crest-wrap" class="crest-wrap" aria-hidden="true"></div>
+        <p class="eyebrow">Subh Vivah • Wedding Shagun</p>
+        <h1 id="couple-names" class="couple-title">Aarav &amp; Meera</h1>
+        <p id="wedding-meta" class="wedding-meta">December 14, 2026 • Udaipur</p>
+        <p id="welcome-copy" class="welcome-copy"></p>
+      </header>
+
+      <!-- Step 1: Amount -->
+      <section class="section-block" aria-labelledby="amount-heading">
+        <div class="section-label">
+          <span id="amount-heading">1. Choose Shagun Amount</span>
+          <span class="section-sub">Auspicious INR</span>
+        </div>
+
+        <div id="amount-grid" class="amount-grid"></div>
+
+        <div class="custom-amount-wrap">
+          <span class="currency-prefix" aria-hidden="true">₹</span>
+          <input
+            id="custom-amount"
+            class="input-field with-prefix"
+            type="text"
+            inputmode="numeric"
+            pattern="[0-9]*"
+            placeholder="Or enter custom amount"
+            aria-label="Custom Shagun amount in rupees"
+          />
+        </div>
+        <p id="amount-error" class="field-error hidden">Please enter a whole amount of ₹1 or more.</p>
+        <p id="amount-limit-hint" class="field-hint hidden">
+          Note: Standard UPI transactions are typically capped at ₹1,00,000 per day by banks.
+        </p>
+      </section>
+
+      <!-- Step 2: Optional Blessing -->
+      <section class="section-block" aria-labelledby="blessing-heading">
+        <div class="section-label">
+          <span id="blessing-heading">2. Add Your Blessing</span>
+          <span class="section-sub">Optional</span>
+        </div>
+
+        <div class="field-stack">
+          <input
+            id="guest-name"
+            class="input-field"
+            type="text"
+            maxlength="40"
+            placeholder="Your name (shown in UPI note)"
+            aria-label="Your name"
+          />
+          <div>
+            <textarea
+              id="blessing-input"
+              class="input-field textarea-field"
+              maxlength="140"
+              placeholder="Write a warm wish for the couple..."
+              aria-label="Wedding wish or blessing"
+            ></textarea>
+            <p id="blessing-count" class="field-hint">0/140</p>
+          </div>
+        </div>
+      </section>
+
+      <!-- Step 3: Resilient UPI Payment -->
+      <section class="section-block" aria-labelledby="pay-heading">
+        <div class="section-label">
+          <span id="pay-heading">3. Send via Any UPI App</span>
+          <span class="section-sub">0% Fee</span>
+        </div>
+
+        <a id="pay-upi-btn" class="btn-primary" href="#">
+          Pay ₹1,001 via UPI App
+        </a>
+        <p class="field-hint">
+          Works with GPay, PhonePe, Paytm, BHIM &amp; banking apps. If your browser blocks app launch, scan or copy below.
+        </p>
+
+        <div class="fallback-card">
+          <p class="fallback-title">Scan or Save UPI QR</p>
+          <p id="qr-amount-label" class="fallback-desc"></p>
+          <div class="qr-frame">
+            <canvas id="upi-qr-canvas" aria-label="Dynamic UPI payment QR code"></canvas>
+          </div>
+          <div class="qr-actions">
+            <button id="download-upi-qr-btn" type="button" class="btn-secondary">
+              Download QR Image
+            </button>
+          </div>
+
+          <div class="upi-pill">
+            <span id="upi-id-text" class="upi-id-text"></span>
+            <button id="copy-upi-btn" type="button" class="copy-btn">Copy UPI ID</button>
+          </div>
+        </div>
+
+        <button id="confirm-paid-btn" type="button" class="btn-confirm">
+          I've Sent My Shagun
+        </button>
+      </section>
+    </article>
+
+    <footer class="footer-links">
+      <a href="?poster=1">Open Printable Venue QR Standee →</a>
+    </footer>
+  </main>
+
+  <!-- Printable Venue Standee View (?poster=1) -->
+  <main id="poster-view" class="poster-shell hidden">
+    <div class="poster-toolbar no-print">
+      <a href="./guest.html" class="btn-secondary">← Back to Shagun Page</a>
+      <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+        <button id="download-poster-qr-btn" type="button" class="btn-secondary">Download Website QR</button>
+        <button id="print-poster-btn" type="button" class="btn-secondary">Print Standee</button>
+      </div>
+    </div>
+
+    <section class="poster-card">
+      <p class="eyebrow">Subh Vivah • Digital Shagun</p>
+      <h1 id="poster-couple" class="couple-title">Aarav &amp; Meera</h1>
+      <p id="poster-date" class="wedding-meta"></p>
+      <h2 id="poster-heading" style="font-family: var(--font-serif); color: var(--maroon); margin: 12px 0 4px;"></h2>
+      <p id="poster-subheading" class="welcome-copy"></p>
+
+      <div class="poster-qr-frame">
+        <canvas id="poster-qr-canvas" aria-label="Venue website QR code"></canvas>
+      </div>
+
+      <div class="poster-steps">
+        <div>
+          <strong>1. Scan QR</strong>
+          Point your phone camera at this code
+        </div>
+        <div>
+          <strong>2. Pick Shagun</strong>
+          Choose an amount &amp; add a wish
+        </div>
+        <div>
+          <strong>3. Pay via UPI</strong>
+          GPay, PhonePe, Paytm or BHIM
+        </div>
+      </div>
+
+      <p id="poster-url" class="poster-url"></p>
+    </section>
+  </main>
+
+  <!-- Thank-You Modal -->
+  <div id="thankyou-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+    <div class="modal-card">
+      <div class="modal-badge" aria-hidden="true">🪷</div>
+      <h2 id="modal-title" class="modal-title">Thank You!</h2>
+      <p id="modal-body" class="modal-body"></p>
+      <div id="modal-summary" class="modal-summary hidden"></div>
+      <button id="modal-close-btn" type="button" class="btn-primary">Done</button>
+    </div>
+  </div>
+
+  <script src="./js/qrcode.min.js"></script>
+  <script src="./js/config.js"></script>
+  <script src="./js/upi.js"></script>
+  <script src="./js/app.js"></script>
+</body>
+</html>
