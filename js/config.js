@@ -25,9 +25,10 @@ window.WEDDING_CONFIG = {
   presetAmounts: [501, 1001, 2101, 5101, 11001],
   defaultAmount: 1001,
 
-  // Optional: Formspree or Google Apps Script Web App URL to log guest names & blessings
+  // Google Sheet "Wedding Shagun Ledger" Web App URL — logs guest names, amounts, ref codes & blessings
   // Leave "" if you want a pure static site with no external submission.
-  blessingEndpoint: "",
+  blessingEndpoint:
+    "https://script.google.com/macros/s/AKfycbyrM-gxf2YJr9Lo2ZJEe0N_X_W2LzjdWZiNEJBI2E_egpIIoKqkJu1QrnNZZZJUza2J/exec",
 
   // Poster / venue standee text
   posterHeading: "Send Your Blessings & Shagun",
