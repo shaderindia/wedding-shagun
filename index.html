@@ -271,6 +271,7 @@
         <li>Click <strong>Extensions → Apps Script</strong> and replace any existing code with the script below.</li>
         <li>Click <strong>Deploy → New deployment → Web app</strong> (Execute as: <em>Me</em>, Who has access: <em>Anyone</em>).</li>
         <li>Copy the generated Web App URL (ending in <code>/exec</code>) and paste it into the <strong>Google Sheet Web App URL</strong> field.</li>
+        <li>Guests tapping "I've Sent My Shagun" is only a claim. Tick <strong>Received in Bank ✓</strong> in the sheet once you see the money in your bank/UPI app (match the <code>#SHG-</code> ref code or UTR). Rows turn green and only ticked amounts count in the <strong>Shagun Summary</strong> total.</li>
         <li><em>Optional ₹0 Auto-Verify:</em> In Apps Script → Triggers, run <code>verifyBankEmails</code> every 5 minutes to auto-mark rows as <strong>VERIFIED</strong> from bank credit emails matching <code>#SHG-XXXX</code>.</li>
       </ol>
       <pre id="apps-script-code" class="code-box"></pre>
