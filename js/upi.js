@@ -30,11 +30,27 @@
       .slice(0, maxLen || 45);
   }
 
-  function buildTransactionNote(guestName, prefix) {
-    const base = sanitizeText(prefix || "Wedding Shagun", 24) || "Wedding Shagun";
-    const cleanGuest = sanitizeText(guestName, 22);
-    if (!cleanGuest) return base;
-    return `${base} from ${cleanGuest}`.slice(0, 48);
+  function generateRefCode() {
+    const num = Math.floor(1000 + Math.random() * 9000);
+    return `SHG-${num}`;
+  }
+
+  function sanitizeUtr(input) {
+    return String(input || "")
+      .replace(/[^a-zA-Z0-9]/g, "")
+      .slice(0, 22);
+  }
+
+  function buildTransactionNote(guestName, prefix, refCode) {
+    const tag = refCode ? `#${sanitizeText(refCode, 12)}` : "";
+    const base = sanitizeText(prefix || "Wedding Shagun", 20) || "Wedding Shagun";
+    const maxGuestLen = Math.max(8, 45 - base.length - (tag ? tag.length + 2 : 0));
+    const cleanGuest = sanitizeText(guestName, maxGuestLen);
+
+    const parts = [base];
+    if (cleanGuest) parts.push(cleanGuest);
+    if (tag) parts.push(tag);
+    return parts.join(" ").slice(0, 48);
   }
 
   function buildUpiUri(options) {
@@ -42,7 +58,7 @@
     const pn = sanitizeText(options.payeeName || "", 50);
     const amount = parsePositiveInt(options.amount);
     const cu = String(options.currency || "INR").trim().toUpperCase();
-    const tn = buildTransactionNote(options.guestName, options.notePrefix);
+    const tn = buildTransactionNote(options.guestName, options.notePrefix, options.refCode);
 
     const params = new URLSearchParams();
     params.set("pa", pa);
@@ -69,6 +85,8 @@
     parsePositiveInt,
     formatInr,
     sanitizeText,
+    generateRefCode,
+    sanitizeUtr,
     buildTransactionNote,
     buildUpiUri,
     isPlaceholderUpi,

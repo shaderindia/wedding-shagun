@@ -151,6 +151,28 @@
             <div id="format-grid" class="format-grid"></div>
           </div>
         </div>
+
+        <div class="form-section">
+          <h2 class="section-heading">
+            <span>4. Record Who Paid (Optional)</span>
+            <span class="section-tag">₹0 Google Sheet Ledger</span>
+          </h2>
+          <div class="field-group">
+            <label class="field-label" for="ledger-url">Google Sheet Web App URL</label>
+            <input
+              id="ledger-url"
+              class="input"
+              type="url"
+              placeholder="https://script.google.com/macros/s/.../exec"
+            />
+            <p id="ledger-status" class="status-text">
+              Logs guest names, amounts, #SHG ref codes &amp; optional UTR numbers into your private Google Sheet.
+            </p>
+          </div>
+          <button id="open-ledger-guide-btn" type="button" class="btn-outline">
+            How to Create a Free Google Sheet Ledger (2 Min)
+          </button>
+        </div>
       </section>
 
       <!-- Right: Live Preview & Export -->
@@ -211,6 +233,28 @@
           <button id="reset-btn" type="button" class="link-btn">Reset Fields</button>
         </div>
       </aside>
+    </div>
+  </div>
+
+  <!-- Free Google Sheet Ledger Setup Modal -->
+  <div id="ledger-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="ledger-modal-title">
+    <div class="modal-dialog">
+      <div class="modal-header">
+        <h3 id="ledger-modal-title">Free Google Sheet Shagun Ledger (₹0)</h3>
+        <button id="close-ledger-modal-btn" type="button" class="btn-outline">Close</button>
+      </div>
+      <ol class="guide-steps">
+        <li>Create a new spreadsheet at <strong>sheets.new</strong>.</li>
+        <li>Click <strong>Extensions → Apps Script</strong> and replace any existing code with the script below.</li>
+        <li>Click <strong>Deploy → New deployment → Web app</strong> (Execute as: <em>Me</em>, Who has access: <em>Anyone</em>).</li>
+        <li>Copy the generated Web App URL (ending in <code>/exec</code>) and paste it into the <strong>Google Sheet Web App URL</strong> field.</li>
+        <li><em>Optional ₹0 Auto-Verify:</em> In Apps Script → Triggers, run <code>verifyBankEmails</code> every 5 minutes to auto-mark rows as <strong>VERIFIED</strong> from bank credit emails matching <code>#SHG-XXXX</code>.</li>
+      </ol>
+      <pre id="apps-script-code" class="code-box"></pre>
+      <div style="display: flex; gap: 10px; align-items: center; flex-wrap: wrap;">
+        <button id="copy-script-btn" type="button" class="btn-outline">Copy Apps Script Code</button>
+        <span id="copy-script-status" class="status-text" style="margin: 0;"></span>
+      </div>
     </div>
   </div>
 

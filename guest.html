@@ -93,7 +93,7 @@
       <section class="section-block" aria-labelledby="pay-heading">
         <div class="section-label">
           <span id="pay-heading">3. Send via Any UPI App</span>
-          <span class="section-sub">0% Fee</span>
+          <span id="ref-code-badge" class="ref-badge">Ref: #SHG-0000</span>
         </div>
 
         <a id="pay-upi-btn" class="btn-primary" href="#">
@@ -172,14 +172,47 @@
     </section>
   </main>
 
-  <!-- Thank-You Modal -->
+  <!-- Record & Thank-You Modal -->
   <div id="thankyou-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="modal-title">
     <div class="modal-card">
-      <div class="modal-badge" aria-hidden="true">🪷</div>
-      <h2 id="modal-title" class="modal-title">Thank You!</h2>
-      <p id="modal-body" class="modal-body"></p>
-      <div id="modal-summary" class="modal-summary hidden"></div>
-      <button id="modal-close-btn" type="button" class="btn-primary">Done</button>
+      <div id="modal-confirm-step">
+        <div class="modal-badge" aria-hidden="true">✍️</div>
+        <h2 class="modal-title" style="font-size: 1.6rem;">Record Your Shagun</h2>
+        <p id="confirm-step-summary" class="modal-summary"></p>
+        <div style="text-align: left; margin-bottom: 14px;">
+          <label for="utr-input" class="section-label" style="margin-bottom: 6px;">
+            <span>UPI Ref / UTR Number</span>
+            <span class="section-sub">Optional (12 digits)</span>
+          </label>
+          <input
+            id="utr-input"
+            class="input-field"
+            type="text"
+            inputmode="numeric"
+            maxlength="22"
+            placeholder="e.g., 432198765432 (from GPay/PhonePe)"
+            aria-label="Optional UPI Reference or UTR number"
+          />
+          <p class="field-hint">
+            Adding your UTR helps the couple verify your gift in their Shagun ledger.
+          </p>
+        </div>
+        <div style="display: flex; flex-direction: column; gap: 8px;">
+          <button id="save-utr-btn" type="button" class="btn-primary">Confirm &amp; Record Blessing</button>
+          <button id="skip-utr-btn" type="button" class="btn-secondary" style="width: 100%;">Skip UTR &amp; Finish</button>
+        </div>
+      </div>
+
+      <div id="modal-done-step" class="hidden">
+        <div class="modal-badge" aria-hidden="true">🪷</div>
+        <h2 id="modal-title" class="modal-title">Thank You!</h2>
+        <p id="modal-body" class="modal-body"></p>
+        <div id="modal-summary" class="modal-summary hidden"></div>
+        <div style="display: flex; flex-direction: column; gap: 8px;">
+          <button id="modal-close-btn" type="button" class="btn-primary">Done</button>
+          <button id="send-another-btn" type="button" class="btn-secondary" style="width: 100%;">Send Another Blessing</button>
+        </div>
+      </div>
     </div>
   </div>
 

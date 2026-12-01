@@ -19,9 +19,77 @@
     themeId: "maroon",
     printFormat: "a5",
     photoDataUrl: "",
+    ledgerUrl: "",
     presetAmounts: [501, 1001, 2101, 5101, 11001],
     defaultAmount: 1001
   };
+
+  const APPS_SCRIPT_SNIPPET = `const SHEET_NAME = "Shagun Ledger";
+
+function getOrCreateLedgerSheet() {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  let sheet = ss.getSheetByName(SHEET_NAME);
+  if (!sheet) {
+    sheet = ss.insertSheet(SHEET_NAME);
+    sheet.appendRow(["Timestamp", "Ref Code", "Guest Name", "Amount (INR)", "Status", "UTR / Ref No.", "Blessing", "Updated At"]);
+    sheet.getRange(1, 1, 1, 8).setFontWeight("bold");
+  }
+  return sheet;
+}
+
+function doPost(e) {
+  const lock = LockService.getScriptLock();
+  lock.waitLock(10000);
+  try {
+    const data = JSON.parse((e && e.postData && e.postData.contents) || "{}");
+    const sheet = getOrCreateLedgerSheet();
+    const now = new Date();
+    const refCode = String(data.refCode || "").trim();
+    const guestName = String(data.guestName || "Anonymous Guest").trim();
+    const amount = Number(data.amountInr) || 0;
+    const utr = String(data.utr || "").trim();
+    const blessing = String(data.blessing || "").trim();
+    const status = data.event === "initiated" ? "UPI App Opened" : "Guest Confirmed";
+
+    const values = sheet.getDataRange().getValues();
+    let existingRow = -1;
+    if (refCode) {
+      for (let i = 1; i < values.length; i++) {
+        if (String(values[i][1]).trim() === refCode) { existingRow = i + 1; break; }
+      }
+    }
+    if (existingRow > 0) {
+      const curr = String(values[existingRow - 1][4] || "");
+      const next = curr.indexOf("VERIFIED") === 0 ? curr : status;
+      sheet.getRange(existingRow, 3).setValue(guestName);
+      if (amount > 0) sheet.getRange(existingRow, 4).setValue(amount);
+      sheet.getRange(existingRow, 5).setValue(next);
+      if (utr) sheet.getRange(existingRow, 6).setValue(utr);
+      if (blessing) sheet.getRange(existingRow, 7).setValue(blessing);
+      sheet.getRange(existingRow, 8).setValue(now);
+    } else {
+      sheet.appendRow([now, refCode, guestName, amount, status, utr, blessing, now]);
+    }
+    return ContentService.createTextOutput(JSON.stringify({ ok: true })).setMimeType(ContentService.MimeType.JSON);
+  } finally { lock.releaseLock(); }
+}
+
+function verifyBankEmails() {
+  const sheet = getOrCreateLedgerSheet();
+  const values = sheet.getDataRange().getValues();
+  if (values.length <= 1) return;
+  const threads = GmailApp.search('newer_than:7d (credited OR UPI) "SHG-"', 0, 30);
+  if (!threads.length) return;
+  const combined = threads.flatMap(t => t.getMessages().map(m => (m.getSubject() + "\\n" + m.getPlainBody()).toUpperCase())).join("\\n---\\n");
+  for (let i = 1; i < values.length; i++) {
+    const ref = String(values[i][1] || "").trim().toUpperCase();
+    const status = String(values[i][4] || "");
+    if (ref && status.indexOf("VERIFIED") !== 0 && combined.indexOf(ref) !== -1) {
+      sheet.getRange(i + 1, 5).setValue("VERIFIED (Bank Email)");
+      sheet.getRange(i + 1, 8).setValue(new Date());
+    }
+  }
+}`;
 
   let state = loadState();
   let photoImage = null;
@@ -181,8 +249,27 @@
     ctaEl.textContent = `Pay ₹1,001 via UPI (${state.upiId || "yourname@okicici"})`;
   }
 
+  function updateLedgerStatus() {
+    const el = $("ledger-status");
+    const val = String(state.ledgerUrl || "").trim();
+    if (!val) {
+      el.textContent =
+        "Logs guest names, amounts, #SHG ref codes & optional UTR numbers into your private Google Sheet.";
+      el.className = "status-text";
+      return;
+    }
+    if (/^https:\/\/script\.google\.com\/macros\/s\/.+\/exec/i.test(val) || /^https:\/\//i.test(val)) {
+      el.textContent = "Ledger webhook connected — included in your Standalone Website (.html) export.";
+      el.className = "status-text ok";
+    } else {
+      el.textContent = "Please enter a valid https:// Web App URL.";
+      el.className = "status-text warn";
+    }
+  }
+
   function renderPreview() {
     updateUpiValidation();
+    updateLedgerStatus();
     window.CardRenderer.renderCardToCanvas($("card-preview-canvas"), state, {
       targetWidth: 900,
       photoImage
@@ -200,6 +287,7 @@
     $("payee-name").value = state.payeeName;
     $("fixed-amount").value = state.fixedAmount;
     $("website-url").value = state.websiteUrl;
+    $("ledger-url").value = state.ledgerUrl || "";
     $("remove-photo-btn").classList.toggle("hidden", !state.photoDataUrl);
   }
 
@@ -246,6 +334,33 @@
     bindInput("payee-name", "payeeName");
     bindInput("fixed-amount", "fixedAmount");
     bindInput("website-url", "websiteUrl");
+    bindInput("ledger-url", "ledgerUrl");
+
+    $("apps-script-code").textContent = APPS_SCRIPT_SNIPPET;
+
+    $("open-ledger-guide-btn").addEventListener("click", () => {
+      $("copy-script-status").textContent = "";
+      $("ledger-modal").classList.remove("hidden");
+    });
+
+    $("close-ledger-modal-btn").addEventListener("click", () => {
+      $("ledger-modal").classList.add("hidden");
+    });
+
+    $("ledger-modal").addEventListener("click", (e) => {
+      if (e.target === $("ledger-modal")) $("ledger-modal").classList.add("hidden");
+    });
+
+    $("copy-script-btn").addEventListener("click", async () => {
+      try {
+        await navigator.clipboard.writeText(APPS_SCRIPT_SNIPPET);
+        $("copy-script-status").textContent = "Copied Apps Script!";
+        $("copy-script-status").className = "status-text ok";
+      } catch (_) {
+        $("copy-script-status").textContent = "Copy failed — select from box above.";
+        $("copy-script-status").className = "status-text warn";
+      }
+    });
 
     $("mode-direct-btn").addEventListener("click", () => {
       state.qrMode = "direct";

@@ -99,7 +99,7 @@
         ? state.presetAmounts
         : [501, 1001, 2101, 5101, 11001],
       defaultAmount: state.defaultAmount || 1001,
-      blessingEndpoint: ""
+      blessingEndpoint: String(state.ledgerUrl || "").trim()
     };
 
     const themeVarsCss = `:root { --bg-ivory: ${theme.bg}; --bg-card: ${theme.cardBg}; --bg-soft: ${theme.softBg}; --maroon: ${theme.primary}; --maroon-dark: ${theme.primaryDark}; --gold: ${theme.accent}; --gold-light: ${theme.accentSoft}; --text-main: ${theme.text}; --text-muted: ${theme.muted}; }`;

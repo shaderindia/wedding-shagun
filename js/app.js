@@ -7,8 +7,33 @@
   const state = {
     amount: upi.parsePositiveInt(cfg.defaultAmount) || 1001,
     guestName: "",
-    blessing: ""
+    blessing: "",
+    refCode: getOrCreateRefCode()
   };
+
+  function getOrCreateRefCode() {
+    const key = "wedding_shagun_ref_code";
+    try {
+      const existing = sessionStorage.getItem(key);
+      if (existing) return existing;
+      const fresh = upi.generateRefCode();
+      sessionStorage.setItem(key, fresh);
+      return fresh;
+    } catch (_) {
+      return upi.generateRefCode();
+    }
+  }
+
+  function rotateRefCode() {
+    const fresh = upi.generateRefCode();
+    state.refCode = fresh;
+    try {
+      sessionStorage.setItem("wedding_shagun_ref_code", fresh);
+    } catch (_) {
+      // Ignore storage errors
+    }
+    return fresh;
+  }
 
   function $(id) {
     return document.getElementById(id);
@@ -138,8 +163,12 @@
       amount: state.amount,
       currency: cfg.currency,
       guestName: state.guestName,
-      notePrefix: cfg.defaultNotePrefix
+      notePrefix: cfg.defaultNotePrefix,
+      refCode: state.refCode
     });
+
+    const refBadge = $("ref-code-badge");
+    if (refBadge) refBadge.textContent = `Ref: #${state.refCode}`;
 
     payBtn.classList.remove("disabled");
     payBtn.href = uri;
@@ -187,19 +216,29 @@
     }, 1800);
   }
 
-  function submitBlessingOptional() {
+  function submitBlessingOptional(eventType, utrValue) {
     if (!cfg.blessingEndpoint) return;
     const payload = {
-      guestName: state.guestName || "Anonymous Guest",
-      blessing: state.blessing || "",
+      event: eventType || "confirmed",
+      refCode: state.refCode,
+      guestName: upi.sanitizeText(state.guestName, 40) || "Anonymous Guest",
+      blessing: String(state.blessing || "").trim(),
       amountInr: state.amount || 0,
+      utr: upi.sanitizeUtr(utrValue || ""),
+      coupleNames: cfg.coupleNames,
+      upiId: cfg.upiId,
       submittedAt: new Date().toISOString()
     };
+
+    const isAppsScript = String(cfg.blessingEndpoint).includes("script.google.com");
 
     try {
       fetch(cfg.blessingEndpoint, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        mode: isAppsScript ? "no-cors" : "cors",
+        headers: {
+          "Content-Type": isAppsScript ? "text/plain;charset=utf-8" : "application/json"
+        },
         body: JSON.stringify(payload),
         keepalive: true
       }).catch(() => {});
@@ -208,8 +247,21 @@
     }
   }
 
-  function openThankYouModal() {
-    submitBlessingOptional();
+  function openConfirmModal() {
+    const cleanName = upi.sanitizeText(state.guestName, 40) || "Guest";
+    const amtText = state.amount ? upi.formatInr(state.amount) : "Custom";
+    $("confirm-step-summary").textContent = `${cleanName} • ${amtText} • Ref: #${state.refCode}`;
+    $("utr-input").value = "";
+    $("modal-confirm-step").classList.remove("hidden");
+    $("modal-done-step").classList.add("hidden");
+    $("thankyou-modal").classList.remove("hidden");
+  }
+
+  function finishThankYouStep(includeUtr) {
+    const rawUtr = includeUtr ? $("utr-input").value : "";
+    const cleanUtr = upi.sanitizeUtr(rawUtr);
+    submitBlessingOptional("confirmed", cleanUtr);
+
     const cleanName = upi.sanitizeText(state.guestName, 40);
     $("modal-title").textContent = cleanName
       ? `Thank You, ${cleanName}!`
@@ -219,20 +271,28 @@
 
     const summaryParts = [];
     if (state.amount) summaryParts.push(`Shagun: ${upi.formatInr(state.amount)}`);
+    summaryParts.push(`Ref: #${state.refCode}`);
+    if (cleanUtr) summaryParts.push(`UTR: ${cleanUtr}`);
     if (state.blessing) summaryParts.push(`Wish: "${state.blessing}"`);
-    const summaryEl = $("modal-summary");
-    if (summaryParts.length > 0) {
-      summaryEl.textContent = summaryParts.join(" • ");
-      summaryEl.classList.remove("hidden");
-    } else {
-      summaryEl.classList.add("hidden");
-    }
+    if (cfg.blessingEndpoint) summaryParts.push("Recorded in Shagun Ledger");
 
-    $("thankyou-modal").classList.remove("hidden");
+    const summaryEl = $("modal-summary");
+    summaryEl.textContent = summaryParts.join(" • ");
+    summaryEl.classList.remove("hidden");
+
+    $("modal-confirm-step").classList.add("hidden");
+    $("modal-done-step").classList.remove("hidden");
   }
 
   function closeThankYouModal() {
     $("thankyou-modal").classList.add("hidden");
+  }
+
+  function resetForAnotherShagun() {
+    rotateRefCode();
+    $("utr-input").value = "";
+    closeThankYouModal();
+    syncPaymentUI();
   }
 
   function initPosterView() {
@@ -284,8 +344,14 @@
       downloadCanvasPng($("upi-qr-canvas"), `shagun-upi-qr-${amtLabel}.png`);
     });
 
-    $("confirm-paid-btn").addEventListener("click", openThankYouModal);
+    $("pay-upi-btn").addEventListener("click", () => {
+      submitBlessingOptional("initiated", "");
+    });
+    $("confirm-paid-btn").addEventListener("click", openConfirmModal);
+    $("save-utr-btn").addEventListener("click", () => finishThankYouStep(true));
+    $("skip-utr-btn").addEventListener("click", () => finishThankYouStep(false));
     $("modal-close-btn").addEventListener("click", closeThankYouModal);
+    $("send-another-btn").addEventListener("click", resetForAnotherShagun);
     $("thankyou-modal").addEventListener("click", (e) => {
       if (e.target === $("thankyou-modal")) closeThankYouModal();
     });
