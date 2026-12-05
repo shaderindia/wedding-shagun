@@ -4,7 +4,7 @@
 (function (global) {
   "use strict";
 
-  const ASSET_VERSION = "20261205d"; // keep in sync with ?v= in guest.html
+  const ASSET_VERSION = "20261205e"; // keep in sync with ?v= in guest.html
   const DEFAULT_PRESETS = [501, 1001, 2101, 5101, 11001];
 
   function makeSlug(state) {
@@ -159,12 +159,13 @@
       );
     }
 
-    const [cssText, upiText, qrText, appText, guestTemplate] = await Promise.all([
+    const [cssText, upiText, qrText, appText, guestTemplate, bannerText] = await Promise.all([
       fetchText("./css/styles.css"),
       fetchText("./js/upi.js"),
       fetchText("./js/qrcode.min.js"),
       fetchText("./js/app.js"),
-      fetchText("./guest.html")
+      fetchText("./guest.html"),
+      fetchText("./js/banner.js")
     ]);
 
     const theme = global.WEDDING_THEMES[state.themeId] || global.WEDDING_THEMES.maroon;
@@ -192,6 +193,11 @@
       bundled,
       `<script src="./js/upi.js?v=${ASSET_VERSION}"></script>`,
       `<script>\n${escapeInlineScript(upiText)}\n</script>`
+    );
+    bundled = replaceExact(
+      bundled,
+      `<script src="./js/banner.js?v=${ASSET_VERSION}"></script>`,
+      `<script>\n${escapeInlineScript(bannerText)}\n</script>`
     );
     bundled = replaceExact(
       bundled,

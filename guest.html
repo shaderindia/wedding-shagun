@@ -12,7 +12,7 @@
     href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap"
     rel="stylesheet"
   />
-  <link rel="stylesheet" href="./css/styles.css?v=20261205d" />
+  <link rel="stylesheet" href="./css/styles.css?v=20261205e" />
 </head>
 <body>
   <!-- Guest Shagun View -->
@@ -136,45 +136,68 @@
     </footer>
   </main>
 
-  <!-- Printable Venue Standee View (?poster=1) -->
-  <main id="poster-view" class="poster-shell hidden">
+  <!-- Banner Maker View (?poster=1) -->
+  <main id="poster-view" class="banner-shell hidden">
     <div class="poster-toolbar no-print">
       <a href="./guest.html" class="btn-secondary">← Back to Shagun Page</a>
-      <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+      <div class="banner-actions">
         <button id="download-standee-btn" type="button" class="btn-secondary">📷 Download Photo</button>
-        <button id="download-poster-qr-btn" type="button" class="btn-secondary">Download QR Only</button>
-        <button id="print-poster-btn" type="button" class="btn-secondary">Print Standee</button>
+        <button id="download-pdf-btn" type="button" class="btn-secondary">📄 Download PDF</button>
+        <button id="download-poster-qr-btn" type="button" class="btn-secondary">QR Only</button>
+        <button id="print-poster-btn" type="button" class="btn-secondary">🖨 Print</button>
       </div>
     </div>
 
-    <section class="poster-card">
-      <p class="eyebrow">Subh Vivah • Digital Shagun</p>
-      <h1 id="poster-couple" class="couple-title">Saurav &amp; Smriti</h1>
-      <p id="poster-date" class="wedding-meta"></p>
-      <h2 id="poster-heading" style="font-family: var(--font-serif); color: var(--maroon); margin: 12px 0 4px;"></h2>
-      <p id="poster-subheading" class="welcome-copy"></p>
+    <div class="banner-layout no-print">
+      <section class="banner-editor" aria-label="Edit banner">
+        <h1 class="banner-title">Shagun Banner Maker</h1>
 
-      <div class="poster-qr-frame">
-        <canvas id="poster-qr-canvas" aria-label="Venue website QR code"></canvas>
+        <label class="banner-label" for="banner-names">Couple Names</label>
+        <input id="banner-names" class="input-field" type="text" maxlength="40" placeholder="e.g., Saurav &amp; Smriti" />
+
+        <label class="banner-label" for="banner-meta">Date / Venue <span class="section-sub">Optional</span></label>
+        <input id="banner-meta" class="input-field" type="text" maxlength="60" placeholder="e.g., 14 Feb 2027 • Siliguri" />
+
+        <label class="banner-label" for="banner-upi">UPI ID</label>
+        <input id="banner-upi" class="input-field" type="text" maxlength="64" placeholder="9876543210@ybl"
+          autocomplete="off" autocapitalize="none" spellcheck="false" inputmode="email" />
+        <p id="banner-upi-note" class="field-hint"></p>
+
+        <span class="banner-label">QR Code Opens</span>
+        <div class="banner-seg">
+          <button type="button" class="banner-seg-btn" data-banner-mode="website">
+            <strong>Shagun Page</strong><span>Guests pick amount • recorded in your sheet</span>
+          </button>
+          <button type="button" class="banner-seg-btn" data-banner-mode="direct">
+            <strong>UPI App Directly</strong><span>Straight to payment • not recorded</span>
+          </button>
+        </div>
+
+        <label class="banner-check">
+          <input id="banner-show-upi" type="checkbox" /> Show UPI ID on banner
+        </label>
+
+        <span class="banner-label">Banner Size</span>
+        <div class="banner-sizes">
+          <button type="button" class="banner-size-btn" data-banner-size="banner25x6"><strong>Long 2.5 × 6 ft</strong><span>76 × 183 cm</span></button>
+          <button type="button" class="banner-size-btn" data-banner-size="rollup"><strong>Roll-up</strong><span>85 × 200 cm</span></button>
+          <button type="button" class="banner-size-btn" data-banner-size="banner2x5"><strong>Long 2 × 5 ft</strong><span>61 × 152 cm</span></button>
+          <button type="button" class="banner-size-btn" data-banner-size="a4"><strong>A4 Standee</strong><span>21 × 29.7 cm</span></button>
+        </div>
+
+        <p id="banner-status" class="field-hint" role="status" aria-live="polite"></p>
+        <button id="banner-reset-btn" type="button" class="link-reset">Reset to wedding details</button>
+      </section>
+
+      <div class="banner-preview-wrap">
+        <canvas id="banner-preview" aria-label="Banner preview"></canvas>
       </div>
+    </div>
 
-      <div class="poster-steps">
-        <div>
-          <strong>1. Scan QR</strong>
-          Point your phone camera at this code
-        </div>
-        <div>
-          <strong>2. Pick Shagun</strong>
-          Choose an amount &amp; add a wish
-        </div>
-        <div>
-          <strong>3. Pay via UPI</strong>
-          GPay, PhonePe, Paytm or BHIM
-        </div>
-      </div>
-
-      <p id="poster-url" class="poster-url"></p>
-    </section>
+    <style id="banner-print-style"></style>
+    <div class="banner-print-only">
+      <img id="banner-print-img" alt="Printable Shagun banner" />
+    </div>
   </main>
 
   <!-- Record & Thank-You Modal -->
@@ -222,9 +245,10 @@
     </div>
   </div>
 
-  <script src="./js/qrcode.min.js?v=20261205d"></script>
-  <script src="./js/config.js?v=20261205d"></script>
-  <script src="./js/upi.js?v=20261205d"></script>
-  <script src="./js/app.js?v=20261205d"></script>
+  <script src="./js/qrcode.min.js?v=20261205e"></script>
+  <script src="./js/config.js?v=20261205e"></script>
+  <script src="./js/upi.js?v=20261205e"></script>
+  <script src="./js/banner.js?v=20261205e"></script>
+  <script src="./js/app.js?v=20261205e"></script>
 </body>
 </html>
