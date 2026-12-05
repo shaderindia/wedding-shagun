@@ -320,6 +320,20 @@
     $("modal-confirm-step").classList.add("hidden");
     $("modal-done-step").classList.remove("hidden");
     $("modal-close-btn").focus();
+
+    // This ref code is now used up: give the next payment from this phone a fresh one,
+    // otherwise a second guest on the same phone would overwrite this guest's ledger row.
+    rotateRefCode();
+    clearGuestFields();
+    syncPaymentUI();
+  }
+
+  function clearGuestFields() {
+    state.guestName = "";
+    state.blessing = "";
+    $("guest-name").value = "";
+    $("blessing-input").value = "";
+    $("blessing-count").textContent = "0/140";
   }
 
   function closeThankYouModal() {
@@ -327,7 +341,7 @@
   }
 
   function resetForAnotherShagun() {
-    rotateRefCode();
+    // Ref code was already rotated when the previous Shagun was recorded.
     $("utr-input").value = "";
     closeThankYouModal();
     syncPaymentUI();
@@ -338,6 +352,7 @@
     $("poster-view").classList.remove("hidden");
 
     const siteUrl = `${window.location.origin}${window.location.pathname}`;
+    document.title = `${cfg.coupleNames} — Shagun QR Standee`;
     $("poster-couple").textContent = cfg.coupleNames;
     $("poster-date").textContent = [cfg.weddingDate, cfg.venue].filter(Boolean).join(" • ");
     $("poster-date").classList.toggle("hidden", !$("poster-date").textContent);
