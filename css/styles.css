@@ -595,6 +595,7 @@ body {
   display: block;
   width: 240px;
   height: 240px;
+  image-rendering: pixelated;
 }
 
 .poster-steps {
@@ -637,12 +638,59 @@ body {
   .no-print {
     display: none !important;
   }
+  @page {
+    size: A4;
+    margin: 10mm;
+  }
   .poster-shell {
+    max-width: none;
     padding: 0;
     margin: 0 auto;
   }
+  /* Fill the whole A4 page with a large, easy-to-scan QR */
   .poster-card {
     box-shadow: none;
     page-break-inside: avoid;
+    break-inside: avoid;
+    box-sizing: border-box;
+    height: 272mm;
+    padding: 14mm 12mm;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+  .poster-card .eyebrow {
+    font-size: 12pt;
+  }
+  .poster-card .couple-title {
+    font-size: 48pt;
+    margin: 4mm 0 2mm;
+  }
+  .poster-card .wedding-meta {
+    font-size: 14pt;
+  }
+  #poster-heading {
+    font-size: 28pt;
+  }
+  .poster-card .welcome-copy {
+    font-size: 14pt;
+  }
+  .poster-qr-frame {
+    margin: 8mm auto;
+    padding: 5mm;
+  }
+  .poster-qr-frame canvas {
+    width: 110mm !important;
+    height: 110mm !important;
+  }
+  .poster-steps {
+    font-size: 12pt;
+    margin-top: 6mm;
+    padding-top: 6mm;
+  }
+  .poster-url {
+    font-size: 10pt;
   }
 }

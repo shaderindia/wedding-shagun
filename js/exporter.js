@@ -4,7 +4,7 @@
 (function (global) {
   "use strict";
 
-  const ASSET_VERSION = "20261205b"; // keep in sync with ?v= in guest.html
+  const ASSET_VERSION = "20261205c"; // keep in sync with ?v= in guest.html
   const DEFAULT_PRESETS = [501, 1001, 2101, 5101, 11001];
 
   function makeSlug(state) {

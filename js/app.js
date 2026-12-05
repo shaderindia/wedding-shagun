@@ -39,7 +39,7 @@
     return document.getElementById(id);
   }
 
-  function renderQrToCanvas(canvas, text, cssSizePx) {
+  function renderQrToCanvas(canvas, text, cssSizePx, minPixels) {
     if (!canvas || typeof window.qrcode !== "function") return;
     const qr = window.qrcode(0, "M");
     qr.addData(text);
@@ -47,7 +47,7 @@
 
     const moduleCount = qr.getModuleCount();
     const dpr = Math.max(window.devicePixelRatio || 1, 2);
-    const totalSize = cssSizePx * dpr;
+    const totalSize = Math.max(cssSizePx * dpr, minPixels || 0);
     const quietModules = 4; // QR spec requires a 4-module quiet zone
     const totalModules = moduleCount + quietModules * 2;
     const cellSize = Math.max(1, Math.floor(totalSize / totalModules));
@@ -94,6 +94,162 @@
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
+  }
+
+  function downloadCanvasBlob(canvas, filename) {
+    if (!canvas || !canvas.width) return Promise.resolve(false);
+    return new Promise((resolve) => {
+      if (typeof canvas.toBlob !== "function") {
+        downloadCanvasPng(canvas, filename);
+        resolve(true);
+        return;
+      }
+      canvas.toBlob((blob) => {
+        if (!blob) {
+          resolve(false);
+          return;
+        }
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement("a");
+        link.href = url;
+        link.download = filename;
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+        window.setTimeout(() => URL.revokeObjectURL(url), 10000);
+        resolve(true);
+      }, "image/png");
+    });
+  }
+
+  function cssVar(name, fallback) {
+    const v = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+    return v || fallback;
+  }
+
+  function fitFont(ctx, text, maxWidth, template, startPx, minPx) {
+    let size = startPx;
+    ctx.font = template(size);
+    while (ctx.measureText(text).width > maxWidth && size > minPx) {
+      size -= 2;
+      ctx.font = template(size);
+    }
+    return size;
+  }
+
+  function roundRect(ctx, x, y, w, h, r) {
+    ctx.beginPath();
+    ctx.moveTo(x + r, y);
+    ctx.arcTo(x + w, y, x + w, y + h, r);
+    ctx.arcTo(x + w, y + h, x, y + h, r);
+    ctx.arcTo(x, y + h, x, y, r);
+    ctx.arcTo(x, y, x + w, y, r);
+    ctx.closePath();
+  }
+
+  /** Full A4 standee at 300 DPI (2480 × 3508 px) — print-ready image. */
+  function buildStandeeCanvas(siteUrl) {
+    const W = 2480;
+    const H = 3508;
+    const canvas = document.createElement("canvas");
+    canvas.width = W;
+    canvas.height = H;
+    const ctx = canvas.getContext("2d");
+    const maroon = cssVar("--maroon", "#6b1d2f");
+    const gold = cssVar("--gold", "#c59b27");
+    const goldLight = cssVar("--gold-light", "#e7d5a3");
+    const muted = cssVar("--text-muted", "#66585c");
+    const text = cssVar("--text-main", "#241b1e");
+    const serif = '"Cormorant Garamond", Georgia, serif';
+    const sans = '"Plus Jakarta Sans", Arial, sans-serif';
+
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(0, 0, W, H);
+    roundRect(ctx, 110, 110, W - 220, H - 220, 90);
+    ctx.lineWidth = 16;
+    ctx.strokeStyle = gold;
+    ctx.stroke();
+    roundRect(ctx, 160, 160, W - 320, H - 320, 60);
+    ctx.lineWidth = 5;
+    ctx.strokeStyle = goldLight;
+    ctx.stroke();
+
+    ctx.textAlign = "center";
+    ctx.textBaseline = "alphabetic";
+    ctx.fillStyle = gold;
+    ctx.font = `700 64px ${sans}`;
+    ctx.fillText("SUBH VIVAH  •  DIGITAL SHAGUN", W / 2, 430);
+
+    ctx.fillStyle = maroon;
+    const nameSize = fitFont(ctx, cfg.coupleNames, W - 520, (px) => `700 ${px}px ${serif}`, 250, 120);
+    ctx.fillText(cfg.coupleNames, W / 2, 430 + 60 + nameSize);
+    let y = 430 + 60 + nameSize + 30;
+
+    const meta = [cfg.weddingDate, cfg.venue].filter(Boolean).join("  •  ");
+    if (meta) {
+      ctx.fillStyle = muted;
+      fitFont(ctx, meta, W - 520, (px) => `600 ${px}px ${sans}`, 70, 40);
+      y += 90;
+      ctx.fillText(meta, W / 2, y);
+    }
+
+    y += 230;
+    ctx.fillStyle = maroon;
+    const heading = cfg.posterHeading || "Send Your Blessings & Shagun";
+    fitFont(ctx, heading, W - 520, (px) => `700 ${px}px ${serif}`, 140, 80);
+    ctx.fillText(heading, W / 2, y);
+    y += 110;
+    ctx.fillStyle = text;
+    const sub = cfg.posterSubheading || "Scan to bless the newlyweds via any UPI app";
+    fitFont(ctx, sub, W - 520, (px) => `500 ${px}px ${sans}`, 68, 40);
+    ctx.fillText(sub, W / 2, y);
+
+    // QR
+    const qrOuter = 1500;
+    const qrTop = y + 110;
+    const qrX = (W - qrOuter) / 2;
+    roundRect(ctx, qrX, qrTop, qrOuter, qrOuter, 70);
+    ctx.fillStyle = "#ffffff";
+    ctx.fill();
+    ctx.lineWidth = 12;
+    ctx.strokeStyle = maroon;
+    ctx.stroke();
+    const qrCanvas = document.createElement("canvas");
+    renderQrToCanvas(qrCanvas, siteUrl, 600, 1400);
+    ctx.imageSmoothingEnabled = false;
+    const inner = qrOuter - 80;
+    ctx.drawImage(qrCanvas, qrX + 40, qrTop + 40, inner, inner);
+    ctx.imageSmoothingEnabled = true;
+
+    // Steps
+    let sy = qrTop + qrOuter + 200;
+    ctx.beginPath();
+    ctx.moveTo(320, sy - 110);
+    ctx.lineTo(W - 320, sy - 110);
+    ctx.lineWidth = 4;
+    ctx.strokeStyle = goldLight;
+    ctx.stroke();
+    const steps = [
+      ["1. Scan QR", "Point your phone", "camera at this code"],
+      ["2. Pick Shagun", "Choose an amount", "& add a wish"],
+      ["3. Pay via UPI", "GPay, PhonePe,", "Paytm or BHIM"]
+    ];
+    const colW = (W - 440) / 3;
+    steps.forEach((step, i) => {
+      const cx = 220 + colW * i + colW / 2;
+      ctx.fillStyle = maroon;
+      ctx.font = `700 70px ${sans}`;
+      ctx.fillText(step[0], cx, sy);
+      ctx.fillStyle = muted;
+      ctx.font = `500 54px ${sans}`;
+      ctx.fillText(step[1], cx, sy + 85);
+      ctx.fillText(step[2], cx, sy + 155);
+    });
+
+    ctx.fillStyle = muted;
+    ctx.font = `italic 600 76px ${serif}`;
+    ctx.fillText("With love and gratitude", W / 2, H - 260);
+    return canvas;
   }
 
   function isMobileDevice() {
@@ -364,11 +520,35 @@
         "Preview only — this page is opened from your computer. Host it online (Netlify Drop / GitHub Pages) so the QR opens for guests.";
     }
 
-    renderQrToCanvas($("poster-qr-canvas"), siteUrl, 240);
+    // Render at high resolution so the printed standee QR stays sharp.
+    renderQrToCanvas($("poster-qr-canvas"), siteUrl, 240, 1200);
+
+    const slug =
+      String(cfg.coupleNames || "wedding")
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, "-")
+        .replace(/^-+|-+$/g, "") || "wedding";
 
     $("print-poster-btn").addEventListener("click", () => window.print());
+
+    $("download-standee-btn").addEventListener("click", async () => {
+      const btn = $("download-standee-btn");
+      const label = btn.textContent;
+      btn.disabled = true;
+      btn.textContent = "Preparing…";
+      try {
+        if (document.fonts && document.fonts.ready) await document.fonts.ready;
+        await downloadCanvasBlob(buildStandeeCanvas(siteUrl), `${slug}-shagun-standee-a4.png`);
+      } finally {
+        btn.disabled = false;
+        btn.textContent = label;
+      }
+    });
+
     $("download-poster-qr-btn").addEventListener("click", () => {
-      downloadCanvasPng($("poster-qr-canvas"), "wedding-venue-standee-qr.png");
+      const qrCanvas = document.createElement("canvas");
+      renderQrToCanvas(qrCanvas, siteUrl, 600, 1200);
+      downloadCanvasBlob(qrCanvas, `${slug}-shagun-qr.png`);
     });
   }
 
