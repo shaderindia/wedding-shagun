@@ -108,6 +108,7 @@
     document.title = `${cfg.coupleNames} — Wedding Shagun`;
     $("couple-names").textContent = cfg.coupleNames;
     $("wedding-meta").textContent = [cfg.weddingDate, cfg.venue].filter(Boolean).join(" • ");
+    $("wedding-meta").classList.toggle("hidden", !$("wedding-meta").textContent);
     $("welcome-copy").textContent = cfg.welcomeMessage;
     $("upi-id-text").textContent = cfg.upiId;
 
@@ -339,6 +340,7 @@
     const siteUrl = `${window.location.origin}${window.location.pathname}`;
     $("poster-couple").textContent = cfg.coupleNames;
     $("poster-date").textContent = [cfg.weddingDate, cfg.venue].filter(Boolean).join(" • ");
+    $("poster-date").classList.toggle("hidden", !$("poster-date").textContent);
     $("poster-heading").textContent = cfg.posterHeading || "Send Your Blessings & Shagun";
     $("poster-subheading").textContent = cfg.posterSubheading || "Scan to bless the newlyweds via any UPI app";
     $("poster-url").textContent = siteUrl;

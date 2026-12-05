@@ -5,10 +5,10 @@
  * Security tip: Keep your UPI ID hardcoded here—never read it from URL parameters.
  */
 window.WEDDING_CONFIG = {
-  coupleNames: "Aarav & Meera",
-  monogram: "A & M",
-  weddingDate: "December 14, 2026",
-  venue: "Udaipur, Rajasthan",
+  coupleNames: "Saurav & Smriti",
+  monogram: "S & S",
+  weddingDate: "",
+  venue: "",
   welcomeMessage:
     "Your presence and blessings are our greatest gift. If you wish to send us Shagun, you can do so seamlessly below.",
 
@@ -16,8 +16,8 @@ window.WEDDING_CONFIG = {
   couplePhotoUrl: "",
 
   // IMPORTANT: Replace with your verified UPI ID and account holder name before sharing!
-  upiId: "yourname@okicici",
-  payeeName: "Aarav Sharma",
+  upiId: "9134574461@mbk",
+  payeeName: "Saurav & Smriti",
   currency: "INR",
   defaultNotePrefix: "Wedding Shagun",
 
