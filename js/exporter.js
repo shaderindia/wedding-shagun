@@ -4,6 +4,7 @@
 (function (global) {
   "use strict";
 
+  const ASSET_VERSION = "20261205"; // keep in sync with ?v= in guest.html
   const DEFAULT_PRESETS = [501, 1001, 2101, 5101, 11001];
 
   function makeSlug(state) {
@@ -174,27 +175,27 @@
     let bundled = guestTemplate;
     bundled = replaceExact(
       bundled,
-      '<link rel="stylesheet" href="./css/styles.css" />',
+      `<link rel="stylesheet" href="./css/styles.css?v=${ASSET_VERSION}" />`,
       `<style>\n${escapeInlineStyle(cssText)}\n${themeVarsCss}\n</style>`
     );
     bundled = replaceExact(
       bundled,
-      '<script src="./js/qrcode.min.js"></script>',
+      `<script src="./js/qrcode.min.js?v=${ASSET_VERSION}"></script>`,
       `<script>\n${escapeInlineScript(qrText)}\n</script>`
     );
     bundled = replaceExact(
       bundled,
-      '<script src="./js/config.js"></script>',
+      `<script src="./js/config.js?v=${ASSET_VERSION}"></script>`,
       `<script>window.WEDDING_CONFIG = ${safeJsonEmbed(configObj)};</script>`
     );
     bundled = replaceExact(
       bundled,
-      '<script src="./js/upi.js"></script>',
+      `<script src="./js/upi.js?v=${ASSET_VERSION}"></script>`,
       `<script>\n${escapeInlineScript(upiText)}\n</script>`
     );
     bundled = replaceExact(
       bundled,
-      '<script src="./js/app.js"></script>',
+      `<script src="./js/app.js?v=${ASSET_VERSION}"></script>`,
       `<script>\n${escapeInlineScript(appText)}\n</script>`
     );
     bundled = bundled.replace(
