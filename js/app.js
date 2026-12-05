@@ -96,7 +96,7 @@
     document.body.removeChild(link);
   }
 
-  function downloadCanvasBlob(canvas, filename) {
+  function downloadCanvasBlob(canvas, filename, type, quality) {
     if (!canvas || !canvas.width) return Promise.resolve(false);
     return new Promise((resolve) => {
       if (typeof canvas.toBlob !== "function") {
@@ -118,7 +118,7 @@
         document.body.removeChild(link);
         window.setTimeout(() => URL.revokeObjectURL(url), 10000);
         resolve(true);
-      }, "image/png");
+      }, type || "image/png", quality);
     });
   }
 
@@ -538,7 +538,8 @@
       btn.textContent = "Preparing…";
       try {
         if (document.fonts && document.fonts.ready) await document.fonts.ready;
-        await downloadCanvasBlob(buildStandeeCanvas(siteUrl), `${slug}-shagun-standee-a4.png`);
+        // JPG photo: opens in any gallery / WhatsApp, still 300 DPI A4 for printing.
+        await downloadCanvasBlob(buildStandeeCanvas(siteUrl), `${slug}-shagun-standee.jpg`, "image/jpeg", 0.95);
       } finally {
         btn.disabled = false;
         btn.textContent = label;
